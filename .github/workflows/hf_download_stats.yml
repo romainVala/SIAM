@@ -1,0 +1,40 @@
+# Daily record of the Hugging Face download counter of the SIAM model.
+# The CSV is kept on a separate branch "stats" (hf_downloads.csv), so main gets no daily commits.
+# Plot it with :  git fetch origin stats && git show origin/stats:hf_downloads.csv > hf_downloads.csv
+#                 python scripts/hf_download_stats.py plot --csv hf_downloads.csv --window 7
+name: HF download stats
+on:
+  schedule:
+    - cron: '0 6 * * *'   # every day at 6:00 UTC
+  workflow_dispatch:       # manual run from the Actions tab
+permissions:
+  contents: write
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: code
+      - name: Checkout (or create) the stats branch
+        run: |
+          git clone --quiet "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" stats
+          cd stats
+          if git ls-remote --exit-code --heads origin stats >/dev/null; then
+            git checkout --quiet stats
+          else
+            git checkout --quiet --orphan stats && git rm -rf --quiet . || true
+          fi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install --quiet huggingface_hub
+      - run: python code/scripts/hf_download_stats.py record --csv stats/hf_downloads.csv
+      - name: Commit the new line
+        run: |
+          cd stats
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add hf_downloads.csv
+          git diff --cached --quiet || git commit --quiet -m "HF download stats $(date -u +%F)"
+          git push --quiet origin stats
