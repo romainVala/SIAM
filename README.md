@@ -28,10 +28,8 @@ If usefull, please cite (and may be add a star here)
 
 ## Documentation
 
-- [Installation](docs/installation.md) : local install with pip, Docker / Singularity, Apple Silicon
-- [How to use it](docs/usage.md) : basic commands, model 4 (choosing the regions, `--lowres`, `-n`, `--regroup_regions`), other options
-- [Voxel size](docs/voxel_size.md) : the `-voxelsize` option (no interpolation, zoom for baby brains) and its limits
-- [Memory needs](docs/memory.md) : GPU / CPU memory and execution time
+- [Installation](docs/installation.md) : local install with pip, Docker / Singularity, Apple Silicon, memory needs (GPU / CPU)
+- [How to use it](docs/usage.md) : basic commands, model 4 (choosing the regions, `--lowres`, `-n`, `--regroup_regions`), voxel size (`-voxelsize`), other options
 
 Quick start:
 ```bash
