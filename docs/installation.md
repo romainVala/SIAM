@@ -2,10 +2,14 @@
 
 # Installation
 
-## Local installation
+## Requirements
 
-Note that you need to have a python3 installation for SIAM to work. 
-pip version > 22 and setuptool > 61
+- Python >= 3.10 (the python dependencies, torch, nnunetv2, torchio ..., are installed by pip)
+- a GPU with more than 12 GB of memory is recommended; CPU works but is much slower (see [Memory needs](#memory-needs))
+- disk space for the model weights: ~5 GB for the default model, up to ~20 GB for `-m 4`
+  (see [Model weights](usage.md#model-weights))
+
+## Local installation
 
 1. Clone this repository:
    ```bash
@@ -18,9 +22,8 @@ pip version > 22 and setuptool > 61
    ```
    when testing on windows, I had to remove the -e flag ... (no idea why)
 
-3. Model parameters will be downloaded to ~/siam_params/v0.x the first time you
-   run an inference. If the installation is for multiple user, setup the environement variable `SIAM_MODEL_DIR` 
-   and run `python /instal_dir/SIAMpred/download_model_weights.py`. Then you only need to setup ` export SIAM_MODEL_DIR` before running the main command `siam-pred`
+3. The model weights are downloaded the first time you run a prediction, see [Model weights](usage.md#model-weights)
+   (download location, shared install with `SIAM_MODEL_DIR`).
 
 ## Docker or Singularity
 
@@ -33,8 +36,8 @@ The same `Dockerfile` builds a GPU or a CPU image (the CPU one is much smaller):
    ```
 
 ### Run
-The model weights are not in the image: they are downloaded at the first run into `/models`
-(~5 GB for the default model, up to ~20 GB for `-m 4`, less with `-r`, `-n` or `--lowres`). Mount a host folder there so they are kept between runs:
+The model weights are not in the image: they are downloaded at the first run into `/models` (`SIAM_MODEL_DIR=/models`
+in the image, see [Model weights](usage.md#model-weights)). Mount a host folder there so they are kept between runs:
    ```bash
    # GPU (needs the NVIDIA container toolkit)
    docker run --rm --gpus all --shm-size=8g -u $(id -u):$(id -g) \

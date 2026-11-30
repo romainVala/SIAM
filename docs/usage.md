@@ -39,16 +39,25 @@ siam-pred -i INPUT -m 4 --lowres -n 1        # very light version : first fold o
 - `-r` : comma separated list of region names: CSF, GM_AssN (GM sub-regions from AssemblyNet), GM_allen, WM, Cereb, deep_nuclei, Thal, Head, Skull, Lesion
   (an unknown name prints the list of available regions)
 - `-n N` : only the first N folds of each model are used (and downloaded)
-- the list of the repo files is cached in `siam_model_v04/hf_repo_files.txt` : once the files are downloaded, no
-  internet connection is needed. Delete this file to see new models added on hugging face.
-
 - `--regroup_regions` : regroups the tissue and the sub-region predictions into one label map (`All_lab_*`)
   at the end of the prediction. The labels are fixed, whatever the `-r` selection: a tissue without sub-region prediction
   gets the first final label of its region (CSF 1, WM 3, Cereb 5, Head 11, GM 39, Thal 239, deep_nuclei 273, Skull 329, Lesion 353).
   Since existing predictions are not recomputed, you can rerun the same command with `--regroup_regions` to only do the regrouping.
 
-To download in advance (shared install with `SIAM_MODEL_DIR`), the same options work with
-`python SIAMpred/download_model_weights.py -m 4 -r CSF,GM_allen,WM -n 1`
+### Model weights
+
+The model weights are not part of the package: they are downloaded the first time a model is used, into
+`~/siam_params` (or into the folder given by the environment variable `SIAM_MODEL_DIR`).
+Size: ~5 GB for the default model, up to ~20 GB for `-m 4` (all regions and folds), less with `-r`, `-n` or `--lowres`.
+
+- For a shared install (multiple users), set `SIAM_MODEL_DIR` to a common folder and download the weights in advance with
+  `python SIAMpred/download_model_weights.py` (same `-m`, `-r`, `-n`, `--lowres` options as `siam-pred`, ex:
+  `python SIAMpred/download_model_weights.py -m 4 -r CSF,GM_allen,WM -n 1`).
+  Then users only need `export SIAM_MODEL_DIR=...` before running `siam-pred`.
+- Model 4: the list of the hugging face repo files is cached in `siam_model_v04/hf_repo_files.txt`: once the files are
+  downloaded, no internet connection is needed. Delete this file to see new models added on hugging face.
+- Docker / Singularity: the weights go to `/models` in the container, mount a host folder there
+  (see [Installation](installation.md#docker-or-singularity)).
 
 ### Voxel size (`-voxelsize`)
 
@@ -85,9 +94,7 @@ options:
   -device DEVICE        used to set on which device the prediction will run. Can be 'cuda' (=GPU), 'cpu' or 'mps'.
                         Default: cuda
   --verbose             Talk to me.
-  -m, --model MODEL     Optional: model number. 0 (default) : model 3 (v0.3, tissue + anomalies), 1 : v0.1 (39
-                        labels), 2 : v0.2 (healthy tissue), 4 : v0.4 (cascade tissue 0.5mm + region models, soon the
-                        default)
+  -m, --model MODEL     Optional: model number : 0 (default, model 3), 1, 2 or 4 (soon the default)
   -n, --nb_fold NB_FOLD
                         Optional: only the first N folds of each model are used (and downloaded). Use 1 for a quick
                         prediction. Default is 0 : all the folds
