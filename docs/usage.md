@@ -78,18 +78,19 @@ options:
   -h, --help            show this help message and exit
   -i, --input INPUT     input. Can be either a single file name or an input folder. If file: must be nifti (.nii.gz)
                         and can only be 3D. No support for 4d images, use fslsplit to split 4d sequences into 3d
-                        images. If folder: all files ending with .nii.gz within that folder will be brain extracted.
+                        images. If folder: all files ending with .nii.gz within that folder will be segmented.
   -o, --output OUTPUT   Optional. A relative string is added to the output prefix (outputs in <input
                         folder>/<prefix><string>). An absolute path is used as the output folder (default prefix
                         kept).
   -device DEVICE        used to set on which device the prediction will run. Can be 'cuda' (=GPU), 'cpu' or 'mps'.
                         Default: cuda
   --verbose             Talk to me.
-  -m, --model MODEL     Optional: For local use only : An integer to specify which model use -1 to have version 0.1
-                        model
+  -m, --model MODEL     Optional: model number. 0 (default) : model 3 (v0.3, tissue + anomalies), 1 : v0.1 (39
+                        labels), 2 : v0.2 (healthy tissue), 4 : v0.4 (cascade tissue 0.5mm + region models, soon the
+                        default)
   -n, --nb_fold NB_FOLD
-                        Optional: int between 1 and 4. use 1 to make quick prediction using only the first fold of
-                        each model (only this fold is downloaded). default is 0, it will take all 5 folds
+                        Optional: only the first N folds of each model are used (and downloaded). Use 1 for a quick
+                        prediction. Default is 0 : all the folds
   -r, --region REGION   Optional (model 4): comma separated list of the region models to run (only those are
                         downloaded), ex: -r CSF,GM_allen,WM available:
                         CSF,GM_AssN,GM_allen,WM,Cereb,deep_nuclei,Thal,Head,Skull,Lesion default is all, use -r none
@@ -104,13 +105,14 @@ options:
                         rerun with the same -i -o -m options to only regroup). Tissues without sub-region prediction
                         are set to the first final label of their region : CSF 1, WM 3, Cereb 5, Head 11, GM 39, Thal
                         239, deep_nuclei 273, Skull 329, Lesion 353
-  -voxelsize VOXELSIZE  float default 0. Important for too small head size (compare to adult ) if not zero, this will
-                        set the nifit header voxel resolution (!!without reslicing!!) to isotropic resolution with the
-                        given value. This is equivalent to apply a zoom factor, but changing only the nifti header
-                        avoid an extra interpolation. The result is converted back to original resolution and
-                        orientation
+  -voxelsize VOXELSIZE  float, default 0 : the voxel size is read from the nifti header. x.x > 0 : the header voxel
+                        size is replaced by x.x mm isotropic (!!without reslicing!!), equivalent to a zoom (ex: small
+                        baby heads). -1 (model 4 only) : header voxel size kept for the low res (1mm) models, set to
+                        0.5mm for the high res models to avoid the resampling. The models were trained with a scaling
+                        factor in [0.7 1.3]. The result is converted back to the original resolution and orientation
   -nbworker NBWORKER    gpu only : number of worker processes reading/preprocessing and writing the cases (each one
                         holds a whole case in RAM), default is 4, reduce if memory issues. On cpu, at most 2 workers,
                         and the network uses all the available cpus
-  --HR                  SAve HR (model 0.5)
+  --HR                  also save the segmentation at the resolution of the final tissue model, without interpolation
+                        back to the input grid (prefix r05_ for model 4, r075_ for 0.75mm models)
 ```
