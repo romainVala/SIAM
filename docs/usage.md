@@ -63,9 +63,11 @@ options:
   --save_proba          add this flag, to also save 4D model output (probabilities per class)
   --regroup_regions     add this flag to regroup the tissue and sub-region predictions into one label map (All_lab_*)
                         at the end of the prediction (already existing predictions are not recomputed, so it can be
-                        rerun with the same -i -o -m options to only regroup). Tissues without sub-region prediction
-                        are set to the first final label of their region : CSF 1, WM 3, Cereb 5, Head 11, GM 39, Thal
-                        239, deep_nuclei 273, Skull 329, Lesion 353
+                        rerun with the same -i -o -m options to only regroup). Only the regions of the -r option of
+                        this command are regrouped : all the wanted regions must be given with -r (ex: -r CSF then -r
+                        WM --regroup_regions only regroups WM). Tissues without sub-region prediction are set to the
+                        first final label of their region : CSF 1, WM 3, Cereb 5, Head 11, GM 39, Thal 239,
+                        deep_nuclei 273, Skull 329, Lesion 353
   --zoom ZOOM           float, default 0 : the voxel size is read from the nifti header. x.x > 0 : the voxel size is
                         the header voxel size * x.x, per axis (!!without reslicing!!), ex: 1.3 enlarges the head by
                         30% (small baby heads), 0.8 shrinks it. -1 : automatic zoom = resolution of the final tissue
@@ -110,6 +112,9 @@ siam-pred -i INPUT -m 4 --lowres -r none -n 1  # very light version : first fold
   at the end of the prediction. The labels are fixed, whatever the `-r` selection: a tissue without sub-region prediction
   gets the first final label of its region (CSF 1, WM 3, Cereb 5, Head 11, GM 39, Thal 239, deep_nuclei 273, Skull 329, Lesion 353).
   Since existing predictions are not recomputed, you can rerun the same command with `--regroup_regions` to only do the regrouping.
+  **All the wanted regions must be given with `-r`** (default: all): only the regions of the current command are regrouped,
+  even if other region predictions exist in the output folder. Ex: `-r CSF`, then `-r WM --regroup_regions` only regroups WM
+  (CSF keeps its tissue label 1) ; use `-r CSF,WM --regroup_regions` instead (CSF is not recomputed).
 
 ## Model weights
 

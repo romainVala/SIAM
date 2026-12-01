@@ -68,6 +68,8 @@ def main():
                         help="add this flag to regroup the tissue and sub-region predictions into one label map "
                              "(All_lab_*) at the end of the prediction (already existing predictions are "
                              "not recomputed, so it can be rerun with the same -i -o -m options to only regroup). "
+                             "Only the regions of the -r option of this command are regrouped : all the wanted "
+                             "regions must be given with -r (ex: -r CSF then -r WM --regroup_regions only regroups WM). "
                              "Tissues without sub-region prediction are set to the first final label of their region : "
                              "CSF 1, WM 3, Cereb 5, Head 11, GM 39, Thal 239, deep_nuclei 273, Skull 329, Lesion 353")
 
