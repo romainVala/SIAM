@@ -30,7 +30,7 @@ api = HfApi()
 api.upload_large_folder(
     repo_id=args.repo, repo_type='model', folder_path=args.folder,
     allow_patterns=['*.json', '*/fold_*/checkpoint_final.*'],
-    ignore_patterns=['hf_repo_files.txt', '.cache/*', '*/validation/*'],
+    ignore_patterns=['hf_repo_files.txt', 'hf_repo_sizes.json', '.cache/*', '*/validation/*'],
 )
 # root config.json : the file hugging face uses to count the downloads
 # (siam-pred fetches it only when it downloads the low res tissue model, i.e. once per user)

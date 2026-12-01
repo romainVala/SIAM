@@ -86,6 +86,24 @@ V04_REGION_TRAINER = 'nnUNetTrainerNoDA__nnUNetResEncUNetLPlans__3d_fullres'
 REPO_LISTING_FILE = 'hf_repo_files.txt'  # cached listing of the repo files (delete it to refresh)
 REPO_SIZES_FILE = 'hf_repo_sizes.json'  # size (bytes) of the repo files, written with the listing
 REPO_LISTING_MAX_AGE = 24 * 3600  # the listing is asked again to hugging face when older than this (if online)
+_LISTING_REFRESHED = set()  # local roots whose listing (and file sizes) was read from hugging face in this run
+_LISTING_FAILED = set()  # local roots whose listing could not be read from hugging face (no network)
+
+NO_NETWORK_HELP = ("  - behind a proxy : set the proxy before running siam-pred (export HTTPS_PROXY=..., "
+                   "or on a cluster something like 'module load proxy')\n"
+                   "  - or download the models in advance on a machine with internet, into the same model folder "
+                   "(SIAM_MODEL_DIR) : python SIAMpred/download_model_weights.py with the same -m -r -n --lowres options")
+
+
+def _is_network_error(e):
+    """True if the exception (or one of its causes) comes from a missing network access"""
+    while e is not None:
+        name = type(e).__name__
+        if any(k in name for k in ('Connect', 'Timeout', 'LocalEntryNotFound', 'OfflineMode', 'NameResolution')) \
+                or isinstance(e, (ConnectionError, TimeoutError)):
+            return True
+        e = e.__cause__ or e.__context__
+    return False
 HF_CONFIG_FILE = 'config.json'  # small file at the repo root : hugging face counts the downloads on it
 
 
@@ -168,11 +186,14 @@ def list_hf_repo_files(repo_id, local_root, download=True):
                 f.write('\n'.join(files) + '\n')
             with open(join(local_root, REPO_SIZES_FILE), 'w') as f:
                 json.dump({e.path: e.size for e in entries}, f)
+            _LISTING_REFRESHED.add(local_root)
             return files
         except Exception as e:
             if cached is not None:
                 return cached  # no internet (compute node) : the cached listing is used
-            print(f'WARNING cannot list the files of {repo_id} on hugging face ({e}), using the local files only')
+            _LISTING_FAILED.add(local_root)
+            print(f'WARNING cannot list the files of {repo_id} on hugging face ({type(e).__name__}: {e}), '
+                  f'using the local files only')
     if cached is not None:
         return cached
     return _list_local_files(local_root)
@@ -229,19 +250,32 @@ def model_files_to_download(repo_files, model_dir, nb_fold=0):
 
 
 def _fmt_size(nbytes):
-    return f'{nbytes / 1e9:.1f} GB' if nbytes >= 1e8 else f'{nbytes / 1e6:.0f} MB'
+    if nbytes >= 1e8:
+        return f'{nbytes / 1e9:.1f} GB'
+    return f'{nbytes / 1e6:.0f} MB' if nbytes >= 1e6 else f'{nbytes / 1e3:.0f} KB'
 
 
 def download_hf_files(repo_id, files, local_root, models=None):
     """download (from hugging face) the files missing in local_root
     models : model folders of the prediction (repo paths), for the size summary printed before downloading"""
     sizes = _repo_file_sizes(local_root)
-    # small json files (plans, dataset) changed on hugging face after a first download : downloaded again
-    changed = [f for f in files if f.endswith('.json') and isfile(join(local_root, f)) and f in sizes
-               and os.path.getsize(join(local_root, f)) != sizes[f]]
+    # json files (plans, dataset) changed on hugging face after their download : downloaded again.
+    # Only when the sizes were just read from hugging face (an old cached size can be wrong, ex the size of a
+    # json fixed on hugging face after the listing), and a failed update (no network) keeps the local file
+    changed = []
+    if local_root in _LISTING_REFRESHED:
+        _LISTING_REFRESHED.discard(local_root)  # checked once per refresh
+        changed = [f for f in files if f.endswith('.json') and f in sizes and isfile(join(local_root, f))
+                   and os.path.getsize(join(local_root, f)) != sizes[f]]
     if changed:
+        from huggingface_hub import hf_hub_download
         print(f'{len(changed)} json file(s) changed on hugging face, downloaded again : {changed}')
-    missing = [f for f in files if not isfile(join(local_root, f))] + changed
+        for f in changed:
+            try:
+                hf_hub_download(repo_id, f, local_dir=local_root, force_download=True)
+            except Exception as e:  # keep the local version
+                print(f'WARNING could not update {f} ({type(e).__name__}), the local version is used')
+    missing = [f for f in files if not isfile(join(local_root, f))]
     if len(missing) == 0:
         return
     from huggingface_hub import hf_hub_download
@@ -257,13 +291,24 @@ def download_hf_files(repo_id, files, local_root, models=None):
         state = (f'{_fmt_size(sum(sizes.get(f, 0) for f in mmiss))} to download' if mmiss else 'already local') \
             if known else ('to download' if mmiss else 'already local')
         name = m.split('/')[-2] if m.startswith('regions/') else 'tissue ' + m.split('__')[-1]  # 3d_lowres ...
+        small = [f[len(prefix):] for f in mmiss if '/fold_' not in f]  # json files only (no checkpoint)
+        if mmiss and len(small) == len(mmiss):
+            state += f' ({", ".join(small)})'
         print(f'    {name:42s} {nfold} fold(s)  {state}')
     if sizes:
         full = sum(v for k, v in sizes.items() if '/fold_' in k or k.endswith('.json'))
         print(f'(all the v0.4 models (default + --lowres) are {_fmt_size(full)} : only the models above are '
               f'downloaded. Delete {local_root} if no more used)')
-    for f in missing:
-        hf_hub_download(repo_id, f, local_dir=local_root, force_download=f in changed)
+    for k, f in enumerate(missing):
+        try:
+            hf_hub_download(repo_id, f, local_dir=local_root)
+        except Exception as e:
+            if not _is_network_error(e):
+                raise
+            offline = ' (HF_HUB_OFFLINE is set)' if _hf_offline() else ''
+            raise RuntimeError(f'Cannot download the model files from hugging face ({repo_id}) : no network access'
+                               f'{offline} ({type(e).__name__}).\n{len(missing) - k} model file(s) missing in '
+                               f'{local_root}, ex {f}\n' + NO_NETWORK_HELP) from e
 
 
 def _region_pool(dataset_name):
@@ -295,6 +340,9 @@ def get_v04_model_folders(siam_model_dir, regions='all', nb_fold=0, lowres=False
     """
     local_root = os.path.join(siam_model_dir, V04_DIR)
     repo_files = list_hf_repo_files(HF_REPO_V04, local_root, download=download)
+    if local_root in _LISTING_FAILED and not any(f.startswith(V04_LOWRES + '/') for f in repo_files):
+        raise RuntimeError(f'No model in {local_root}, and the list of the model files could not be read from '
+                           f'hugging face ({HF_REPO_V04}) : no network access\n' + NO_NETWORK_HELP)
 
     tissue_models = [V04_LOWRES] if lowres else [V04_LOWRES, V04_FULLRES]
     # region models : regions/<Dataset>/<trainer>/
@@ -321,6 +369,9 @@ def get_v04_model_folders(siam_model_dir, regions='all', nb_fold=0, lowres=False
         for m in tissue_models + region_models:
             fm = model_files_to_download(repo_files, m, nb_fold)
             if not any('/fold_' in f for f in fm):
+                if local_root in _LISTING_FAILED:  # no network and no cached listing : only the local files
+                    raise RuntimeError(f'model {m} not found in {local_root}, and the list of the model files '
+                                       f'could not be read from hugging face : no network access\n' + NO_NETWORK_HELP)
                 raise FileNotFoundError(f'no checkpoint found for model {m} in {HF_REPO_V04}')
             to_download += fm
         # download counter : only when the first fold of the low res tissue model is downloaded
