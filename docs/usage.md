@@ -53,9 +53,11 @@ options:
                         CSF,GM_AssN,GM_allen,WM,Cereb,deep_nuclei,Thal,Head,Skull,Lesion default is all, use -r none
                         for the tissue only. An unknown name prints the list of the available regions (note the Lesion
                         region, to add Lesion detection)
-  --lowres              model 4 only : only the low resolution (1mm) tissue prediction, no region (only the low res
-                        model is downloaded). Same output names as the complete prediction. With -n 1 this is a very
-                        light version (ex: for a brain mask)
+  --lowres              model 4 only : skip the second (0.5mm) cascade stage : the tissue is predicted at 1mm by the
+                        low res model only, and the region models (-r, default all) use this 1mm tissue segmentation
+                        (region models at 0.5mm still run at 0.5mm). Faster, same output names as the complete
+                        prediction. --lowres -r none : tissue only, with -n 1 this is a very light version (ex: for a
+                        brain mask)
   --save_proba          add this flag, to also save 4D model output (probabilities per class)
   --regroup_regions     add this flag to regroup the tissue and sub-region predictions into one label map (All_lab_*)
                         at the end of the prediction (already existing predictions are not recomputed, so it can be
@@ -89,9 +91,13 @@ files (one per model and per fold): only the models needed by your command are d
 siam-pred -i INPUT -m 4                      # tissue (cascade 0.5mm) + all the region models
 siam-pred -i INPUT -m 4 -r CSF,GM_allen,WM   # tissue + only these 3 region models
 siam-pred -i INPUT -m 4 -r none              # tissue only
-siam-pred -i INPUT -m 4 --lowres             # tissue only, at 1mm (only the low res model), same output names
-siam-pred -i INPUT -m 4 --lowres -n 1        # very light version : first fold of the low res model only (ex: brain mask)
+siam-pred -i INPUT -m 4 --lowres             # no 0.5mm cascade stage : tissue at 1mm + all the region models, same output names
+siam-pred -i INPUT -m 4 --lowres -r none     # tissue only, at 1mm (only the low res model)
+siam-pred -i INPUT -m 4 --lowres -r none -n 1  # very light version : first fold of the low res model only (ex: brain mask)
 ```
+- `--lowres` : skips the second (0.5 mm) cascade stage. The tissue comes from the 1 mm model only and the region
+  masks are taken from this 1 mm tissue. The region models keep their own resolution (CSF, Head, deep_nuclei and Lesion
+  are 0.5 mm models, the others 1 mm). Mostly useful for inputs at ~1 mm (~35 % faster on a 1 mm input, see PR #32).
 - `-r` : comma separated list of region names: CSF, GM_AssN (GM sub-regions from AssemblyNet), GM_allen, WM, Cereb, deep_nuclei, Thal, Head, Skull, Lesion
   (an unknown name prints the list of available regions)
 - `-n N` : only the first N folds of each model are used (and downloaded)

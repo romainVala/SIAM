@@ -795,7 +795,8 @@ def nn_predict(
 ):
     """
     regions : list of region names (ex ['CSF', 'GM_allen', 'WM']), 'all' : all regions, [] : no region
-    lowres  : (model 4) only the low res (1mm) tissue model, same output names
+    lowres  : (model 4) no second cascade stage : the low res (1mm) tissue model, then the regions (if any)
+              from this 1mm tissue segmentation. Same output names as the complete prediction
     nb_fold : only the first nb_fold folds of each model (0 : all), only those are downloaded
     zoom :
         0  : spacing from the nifti header
@@ -914,6 +915,10 @@ def nn_predict(
                                      num_processes_preprocessing, num_processes_segmentation_export)
         else:
             # first stage (tissue) -> Pre_*
+            # model 4 --lowres (no second cascade stage) : the 1mm tissue is the final tissue output (same
+            # names as the complete prediction, so that regroup_regions works the same way)
+            if lowres:
+                output_files_first_stage = output_files
             _run_prediction(predictor, first_model, first_fold,
                             [[i] for i in input_files], output_files_first_stage, save_proba,
                             num_processes_preprocessing, num_processes_segmentation_export)
