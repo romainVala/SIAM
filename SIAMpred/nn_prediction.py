@@ -935,7 +935,7 @@ def nn_predict(
         _convert_proba_to_nifti(output_files)
 
     if do_merge_regions:
-        regroup_regions(input_file_or_folder, output_file_or_folder, num_model, regions=regions)
+        regroup_regions(input_file_or_folder, output_file_or_folder, num_model, regions=regions, lowres=lowres)
 
     if io_files.input_is_file:  # otherwise keep the json files in the output folder
         _cleanup_json_files(output_files, out_prefix)
@@ -959,8 +959,10 @@ def regroup_regions(
         output_file_or_folder: str,
         num_model: int = 1,
         regions='all',
+        lowres: bool = False,
 ):
     """
+    lowres : (model 4) the region models of --lowres (1mm version of a region when available)
     Merge the tissue prediction and the sub-region predictions into one label map
     (All_lab_*, labels of vascular_All_label_remaps.csv), plus the lobe maps.
     Tissues without sub-region prediction (region not selected with --region, or not predicted) keep
@@ -969,7 +971,7 @@ def regroup_regions(
     """
     # download=False : only the output prefix and the model type are needed
     folder_with_parameter_files, existing_fold, out_prefix = get_model_path_and_fold(num_model, regions,
-                                                                                     download=False)
+                                                                                     lowres=lowres, download=False)
 
     model_type = _get_model_type(folder_with_parameter_files)
     print(f" model {num_model} type: {model_type})")
@@ -985,6 +987,14 @@ def regroup_regions(
     fpreds = gfile(pred_dir, pred_regex)
 
     dreg = gdir(pred_dir, '^pred_reg')
+    if model_type in ('subregion', 'cascade_subregion'):
+        # only the outputs of the region models of this prediction : a region can exist at 2 resolutions
+        # (ex pred_reg_CSF_vascular_P2 default, pred_reg_CSF_vascular_P4 --lowres) in the same output folder
+        expected = set(_get_region_names(folder_with_parameter_files[1])[1])
+        ignored = [d for d in dreg if os.path.basename(d) not in expected]
+        if ignored:
+            print(f'ignoring region outputs of other models : {[os.path.basename(d) for d in ignored]}')
+        dreg = [d for d in dreg if os.path.basename(d) in expected]
     for region_dir in dreg:
         if not (len(gfile(region_dir, pred_regex)) == len(fpreds)):
             raise FileNotFoundError(f"missing prediction in {region_dir}")

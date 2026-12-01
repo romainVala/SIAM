@@ -56,7 +56,8 @@ def main():
     parser.add_argument('--lowres', action='store_true', required=False,
                         help="model 4 only : skip the second (0.5mm) cascade stage : the tissue is predicted "
                              "at 1mm by the low res model only, and the region models (-r, default all) use this 1mm "
-                             "tissue segmentation (region models at 0.5mm still run at 0.5mm). Faster, same output names "
+                             "tissue segmentation, with the 1mm version of the region models when it exists (CSF, Head, deep_nuclei ; "
+                             "Lesion still runs at 0.5mm). Faster, same output names "
                              "as the complete prediction. --lowres -r none : tissue only, "
                              "with -n 1 this is a very light version (ex: for a brain mask)")
 

@@ -55,7 +55,8 @@ options:
                         region, to add Lesion detection)
   --lowres              model 4 only : skip the second (0.5mm) cascade stage : the tissue is predicted at 1mm by the
                         low res model only, and the region models (-r, default all) use this 1mm tissue segmentation
-                        (region models at 0.5mm still run at 0.5mm). Faster, same output names as the complete
+                        with the 1mm version of the region models when it exists (CSF, Head, deep_nuclei ; Lesion
+                        still runs at 0.5mm). Faster, same output names as the complete
                         prediction. --lowres -r none : tissue only, with -n 1 this is a very light version (ex: for a
                         brain mask)
   --save_proba          add this flag, to also save 4D model output (probabilities per class)
@@ -96,8 +97,9 @@ siam-pred -i INPUT -m 4 --lowres -r none     # tissue only, at 1mm (only the low
 siam-pred -i INPUT -m 4 --lowres -r none -n 1  # very light version : first fold of the low res model only (ex: brain mask)
 ```
 - `--lowres` : skips the second (0.5 mm) cascade stage. The tissue comes from the 1 mm model only and the region
-  masks are taken from this 1 mm tissue. The region models keep their own resolution (CSF, Head, deep_nuclei and Lesion
-  are 0.5 mm models, the others 1 mm). Mostly useful for inputs at ~1 mm (~35 % faster on a 1 mm input, see PR #32).
+  masks are taken from this 1 mm tissue. CSF, Head and deep_nuclei use their 1 mm region model (`*_P4`) instead of the
+  0.5 mm one (`*_P2`) ; Lesion has only a 0.5 mm model for now. Mostly useful for inputs at ~1 mm.
+  The 1 mm region models are separate weights : using both the default and the `--lowres` prediction downloads both versions.
 - `-r` : comma separated list of region names: CSF, GM_AssN (GM sub-regions from AssemblyNet), GM_allen, WM, Cereb, deep_nuclei, Thal, Head, Skull, Lesion
   (an unknown name prints the list of available regions)
 - `-n N` : only the first N folds of each model are used (and downloaded)
@@ -110,7 +112,9 @@ siam-pred -i INPUT -m 4 --lowres -r none -n 1  # very light version : first fold
 
 The model weights are not part of the package: they are downloaded the first time a model is used, into
 `~/siam_params` (or into the folder given by the environment variable `SIAM_MODEL_DIR`).
-Size: ~5 GB for the default model, up to ~20 GB for `-m 4` (all regions and folds), less with `-r`, `-n` or `--lowres`.
+Size: ~5 GB for the default model ; `-m 4` (all regions and folds) : ~15 GB default, ~15 GB `--lowres`, ~20 GB for both
+(the low res tissue model and the 1 mm region models are shared), less with `-r` or `-n`.
+The size to download is printed before the download starts.
 
 - For a shared install (multiple users), set `SIAM_MODEL_DIR` to a common folder and download the weights in advance with
   `python SIAMpred/download_model_weights.py` (same `-m`, `-r`, `-n`, `--lowres` options as `siam-pred`, ex:

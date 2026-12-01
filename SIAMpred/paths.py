@@ -1,5 +1,4 @@
-import os,re
-import os
+import os, re, json, time
 import zipfile, tarfile
 from typing import Optional
 
@@ -85,6 +84,8 @@ V04_LOWRES = 'Dataset782_Ano4DS_vAllen_nolesP2/nnUNetTrainerNoDA__nnUNetResEncUN
 V04_FULLRES = 'Dataset782_Ano4DS_vAllen_nolesP2/nnUNetTrainerNoDA__nnUNetResEncUNetLPlans__3d_cascade_fullres'
 V04_REGION_TRAINER = 'nnUNetTrainerNoDA__nnUNetResEncUNetLPlans__3d_fullres'
 REPO_LISTING_FILE = 'hf_repo_files.txt'  # cached listing of the repo files (delete it to refresh)
+REPO_SIZES_FILE = 'hf_repo_sizes.json'  # size (bytes) of the repo files, written with the listing
+REPO_LISTING_MAX_AGE = 24 * 3600  # the listing is asked again to hugging face when older than this (if online)
 HF_CONFIG_FILE = 'config.json'  # small file at the repo root : hugging face counts the downloads on it
 
 
@@ -141,28 +142,49 @@ def _list_local_files(local_root):
     for dp, dns, fns in os.walk(local_root):
         dns[:] = [d for d in dns if not d.startswith('.')]  # skip .cache (hugging face metadata)
         files += [os.path.relpath(join(dp, f), local_root).replace(os.sep, '/') for f in fns]
-    return [f for f in files if f not in (REPO_LISTING_FILE, HF_CONFIG_FILE)]
+    return [f for f in files if f not in (REPO_LISTING_FILE, REPO_SIZES_FILE, HF_CONFIG_FILE)]
 
 
 def list_hf_repo_files(repo_id, local_root, download=True):
     """Files of the hugging face repo. The listing is cached in local_root/hf_repo_files.txt so that
     nothing is asked to hugging face once the needed files are there (compute nodes without internet).
+    The cached listing is refreshed when older than REPO_LISTING_MAX_AGE (if online : new models added to
+    the repo are then seen), the cache is kept if hugging face can not be reached.
     Fallback (no cache, no internet or download=False) : the files already in local_root."""
     cache = join(local_root, REPO_LISTING_FILE)
+    cached = None
     if isfile(cache):
         with open(cache) as f:
-            return [l.strip() for l in f if l.strip()]
+            cached = [l.strip() for l in f if l.strip()]
+        if not download or _hf_offline() or time.time() - os.path.getmtime(cache) < REPO_LISTING_MAX_AGE:
+            return cached
     if download and not _hf_offline():
         try:
             from huggingface_hub import HfApi
-            files = HfApi().list_repo_files(repo_id)
+            entries = [e for e in HfApi().list_repo_tree(repo_id, recursive=True) if hasattr(e, 'size')]
+            files = [e.path for e in entries]
             maybe_mkdir_p(local_root)
             with open(cache, 'w') as f:
                 f.write('\n'.join(files) + '\n')
+            with open(join(local_root, REPO_SIZES_FILE), 'w') as f:
+                json.dump({e.path: e.size for e in entries}, f)
             return files
         except Exception as e:
+            if cached is not None:
+                return cached  # no internet (compute node) : the cached listing is used
             print(f'WARNING cannot list the files of {repo_id} on hugging face ({e}), using the local files only')
+    if cached is not None:
+        return cached
     return _list_local_files(local_root)
+
+
+def _repo_file_sizes(local_root):
+    """{repo file: size in bytes} written with the repo listing ({} if unknown)"""
+    try:
+        with open(join(local_root, REPO_SIZES_FILE)) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
 
 
 def _hf_offline():
@@ -206,25 +228,65 @@ def model_files_to_download(repo_files, model_dir, nb_fold=0):
     return jsons + ckpts
 
 
-def download_hf_files(repo_id, files, local_root):
-    """download (from hugging face) the files missing in local_root"""
+def _fmt_size(nbytes):
+    return f'{nbytes / 1e9:.1f} GB' if nbytes >= 1e8 else f'{nbytes / 1e6:.0f} MB'
+
+
+def download_hf_files(repo_id, files, local_root, models=None):
+    """download (from hugging face) the files missing in local_root
+    models : model folders of the prediction (repo paths), for the size summary printed before downloading"""
     missing = [f for f in files if not isfile(join(local_root, f))]
     if len(missing) == 0:
         return
     from huggingface_hub import hf_hub_download
-    print(f'Downloading {len(missing)} model files from hugging face ({repo_id}) into {local_root}')
-    print('(delete the model folder if no more used, the full v0.4 model is ~20G)')
+    sizes = _repo_file_sizes(local_root)
+    known = all(f in sizes for f in missing)
+    total = sum(sizes.get(f, 0) for f in missing)
+    print(f'Downloading {len(missing)} model files from hugging face ({repo_id}) into {local_root}'
+          + (f' : {_fmt_size(total)} to download' if known else ''))
+    for m in models or []:
+        prefix = m.rstrip('/') + '/'
+        mfiles = [f for f in files if f.startswith(prefix)]
+        mmiss = [f for f in missing if f.startswith(prefix)]
+        nfold = sum('/fold_' in f for f in mfiles)
+        state = (f'{_fmt_size(sum(sizes.get(f, 0) for f in mmiss))} to download' if mmiss else 'already local') \
+            if known else ('to download' if mmiss else 'already local')
+        name = m.split('/')[-2] if m.startswith('regions/') else 'tissue ' + m.split('__')[-1]  # 3d_lowres ...
+        print(f'    {name:42s} {nfold} fold(s)  {state}')
+    if sizes:
+        full = sum(v for k, v in sizes.items() if '/fold_' in k or k.endswith('.json'))
+        print(f'(all the v0.4 models (default + --lowres) are {_fmt_size(full)} : only the models above are '
+              f'downloaded. Delete {local_root} if no more used)')
     for f in missing:
         hf_hub_download(repo_id, f, local_dir=local_root)
+
+
+def _region_pool(dataset_name):
+    """'Dataset7826_reg_CSF_vascular_P4' -> 4 (P2 : 0.5mm model, P4 : 1mm model), 0 if no suffix"""
+    m = re.search(r'_P(\d+)$', dataset_name)
+    return int(m.group(1)) if m else 0
+
+
+def select_region_datasets(region_ds, lowres=False):
+    """One model per region, when the same region exists at several resolutions (ex CSF P2 0.5mm / P4 1mm) :
+    default : the finest model (P2 if present) ; lowres : the 1mm one (largest P) if present, else the finest.
+    region_ds : region dataset names, returns the selected dataset names (sorted)"""
+    by_region = {}
+    for ds in region_ds:
+        by_region.setdefault(region_name_from_dataset(ds), []).append(ds)
+    pick = max if lowres else min
+    return sorted(pick(dss, key=_region_pool) for dss in by_region.values())
 
 
 def get_v04_model_folders(siam_model_dir, regions='all', nb_fold=0, lowres=False, download=True):
     """
     regions : list of region names ('all' : all regions, [] : no region)
     lowres  : no second (0.5mm) cascade stage : the low res (1mm) tissue model only, the regions
-              (if any) are predicted from this 1mm tissue segmentation
+              (if any) are predicted from this 1mm tissue segmentation, with the 1mm (P4) version of a
+              region model when it exists (else the 0.5mm P2 one)
     nb_fold : only the first nb_fold folds of each model (0 : all)
-    Only the needed files are downloaded.
+    Only the needed files are downloaded : first use with --lowres -> low res tissue + region models P4
+    (+ the P2 regions without P4 version) ; later default use -> cascade full res + the P2 region models.
     """
     local_root = os.path.join(siam_model_dir, V04_DIR)
     repo_files = list_hf_repo_files(HF_REPO_V04, local_root, download=download)
@@ -233,6 +295,8 @@ def get_v04_model_folders(siam_model_dir, regions='all', nb_fold=0, lowres=False
     # region models : regions/<Dataset>/<trainer>/
     region_ds = sorted({f.split('/')[1] for f in repo_files
                         if f.startswith('regions/') and f.split('/')[2:3] == [V04_REGION_TRAINER]})
+    # one resolution per region : P2 (0.5mm) by default, P4 (1mm) with lowres if available
+    region_ds = select_region_datasets(region_ds, lowres=lowres)
     available = region_names(region_ds)
     if regions == 'all':
         selected = region_ds
@@ -258,7 +322,7 @@ def get_v04_model_folders(siam_model_dir, regions='all', nb_fold=0, lowres=False
         # (once per user / model dir : the other folds or the region models downloaded later are not counted)
         first_fold = [f for f in model_files_to_download(repo_files, V04_LOWRES, nb_fold=1) if '/fold_' in f]
         new_user = any(not isfile(join(local_root, f)) for f in first_fold)
-        download_hf_files(HF_REPO_V04, to_download, local_root)
+        download_hf_files(HF_REPO_V04, to_download, local_root, models=tissue_models + region_models)
         if new_user:
             fetch_hf_config(HF_REPO_V04, local_root)  # counted as one download by hugging face
 
