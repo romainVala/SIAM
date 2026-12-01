@@ -164,25 +164,64 @@ def _list_local_files(local_root):
     return [f for f in files if f not in (REPO_LISTING_FILE, HF_CONFIG_FILE)]
 
 
+_HF_FILE_SIZES = {}  # repo file -> size in bytes (from the cached listing), used to print the download size
+
+
+def _read_repo_listing(cache):
+    """cached listing : one 'path<TAB>size' per line (older versions : path only, no size)"""
+    files, sizes = [], {}
+    with open(cache) as f:
+        for line in f:
+            parts = line.strip().split('\t')
+            if not parts[0]:
+                continue
+            files.append(parts[0])
+            if len(parts) > 1 and parts[1].isdigit():
+                sizes[parts[0]] = int(parts[1])
+    return files, sizes
+
+
+def _fetch_repo_listing(repo_id, cache):
+    """files of the repo (with their size) from hugging face, written in the cache file"""
+    from huggingface_hub import HfApi
+    files, sizes = [], {}
+    for entry in HfApi().list_repo_tree(repo_id, recursive=True):
+        if hasattr(entry, 'size'):  # RepoFile (RepoFolder has no size)
+            files.append(entry.path)
+            sizes[entry.path] = int(entry.size)
+    maybe_mkdir_p(os.path.dirname(cache))
+    with open(cache, 'w') as f:
+        f.write(''.join(f'{p}\t{sizes[p]}\n' for p in files))
+    return files, sizes
+
+
 def list_hf_repo_files(repo_id, local_root, download=True):
     """Files of the hugging face repo. The listing is cached in local_root/hf_repo_files.txt so that
     nothing is asked to hugging face once the needed files are there (compute nodes without internet).
+    A cache from an older version (no file sizes) is refreshed once, when hugging face can be reached.
     Fallback (no cache, no internet or download=False) : the files already in local_root."""
     cache = join(local_root, REPO_LISTING_FILE)
+    online = download and not _hf_offline()
     if isfile(cache):
-        with open(cache) as f:
-            return [l.strip() for l in f if l.strip()]
-    if download and not _hf_offline():
+        files, sizes = _read_repo_listing(cache)
+        if len(sizes) > 0 or not online:
+            _HF_FILE_SIZES.update(sizes)
+            return files
+        print(f'refreshing the list of the model files ({cache}, old format)')
+    if online:
         try:
-            from huggingface_hub import HfApi
-            files = HfApi().list_repo_files(repo_id)
-            maybe_mkdir_p(local_root)
-            with open(cache, 'w') as f:
-                f.write('\n'.join(files) + '\n')
+            files, sizes = _fetch_repo_listing(repo_id, cache)
+            _HF_FILE_SIZES.update(sizes)
             return files
         except Exception as e:
             print(f'WARNING cannot list the files of {repo_id} on hugging face ({e}), using the local files only')
+            if isfile(cache):
+                return _read_repo_listing(cache)[0]
     return _list_local_files(local_root)
+
+
+def _format_size(nbytes):
+    return f'{nbytes / 1024 ** 3:.1f} GB' if nbytes >= 1024 ** 3 else f'{nbytes / 1024 ** 2:.0f} MB'
 
 
 def _hf_offline():
@@ -227,13 +266,25 @@ def model_files_to_download(repo_files, model_dir, nb_fold=0):
 
 
 def download_hf_files(repo_id, files, local_root):
-    """download (from hugging face) the files missing in local_root"""
+    """download (from hugging face) the files missing in local_root, after printing the size to download"""
     missing = [f for f in files if not isfile(join(local_root, f))]
     if len(missing) == 0:
         return
     from huggingface_hub import hf_hub_download
+    # size per model folder (the folder that contains plans.json, fold_k/ is dropped)
+    per_model = {}
+    for f in missing:
+        model = re.sub(r'/fold_\d+$', '', os.path.dirname(f))
+        n, size = per_model.get(model, (0, 0))
+        per_model[model] = (n + 1, size + _HF_FILE_SIZES.get(f, 0))
+    total = sum(size for _, size in per_model.values())
+    known = all(f in _HF_FILE_SIZES for f in missing)
     print(f'Downloading {len(missing)} model files from hugging face ({repo_id}) into {local_root}')
-    print('(delete the model folder if no more used, the full v0.4 model is ~20G)')
+    print(f'TOTAL TO DOWNLOAD : {_format_size(total) if known else "unknown size"} '
+          f'(disk space needed in {local_root})')
+    for model, (n, size) in per_model.items():
+        print(f'    {_format_size(size) if known else "?":>8}  {model}  ({n} files)')
+    print('(delete the model folder if no more used, the full v0.4 model, all regions and folds, is ~20G)')
     for f in missing:
         hf_hub_download(repo_id, f, local_dir=local_root)
 

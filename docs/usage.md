@@ -90,8 +90,9 @@ siam-pred -i INPUT -m 4 --lowres -r none     # tissue only, at 1mm (only the low
 siam-pred -i INPUT -m 4 --lowres -r none -n 1  # very light version : first fold of the low res model only (ex: brain mask)
 ```
 - `--lowres` : skips the second (0.5 mm) cascade stage. The tissue comes from the 1 mm model only and the region
-  masks are taken from this 1 mm tissue. The region models keep their own resolution (CSF, Head, deep_nuclei and Lesion
-  are 0.5 mm models, the others 1 mm). Mostly useful for inputs at ~1 mm (~35 % faster on a 1 mm input, see PR #32).
+  masks are taken from this 1 mm tissue. CSF, Head and deep_nuclei have a 0.5 mm (`_P2`) and a 1 mm (`_P4`) model:
+  the default prediction uses the 0.5 mm ones, `--lowres` the 1 mm ones. Lesion only exists at 0.5 mm.
+  Mostly useful for inputs at ~1 mm.
 - `-r` : comma separated list of region names: CSF, GM_AssN (GM sub-regions from AssemblyNet), GM_allen, WM, Cereb, deep_nuclei, Thal, Head, Skull, Lesion
   (an unknown name prints the list of available regions)
 - `-n N` : only the first N folds of each model are used (and downloaded)
@@ -105,13 +106,17 @@ siam-pred -i INPUT -m 4 --lowres -r none -n 1  # very light version : first fold
 The model weights are not part of the package: they are downloaded the first time a model is used, into
 `~/siam_params` (or into the folder given by the environment variable `SIAM_MODEL_DIR`).
 Size: ~5 GB for the default model, up to ~20 GB for `-m 4` (all regions and folds), less with `-r`, `-n` or `--lowres`.
+The size to download is printed before the download (total and per model). For `-m 4`, only the missing files of the
+models needed by the command are downloaded: ~14 GB for a first `--lowres` run (low res tissue + 1 mm regions), then
+~5 GB more for a default run (cascade 0.5 mm tissue + the 0.5 mm CSF, Head and deep_nuclei models).
 
 - For a shared install (multiple users), set `SIAM_MODEL_DIR` to a common folder and download the weights in advance with
   `python SIAMpred/download_model_weights.py` (same `-m`, `-r`, `-n`, `--lowres` options as `siam-pred`, ex:
   `python SIAMpred/download_model_weights.py -m 4 -r CSF,GM_allen,WM -n 1`).
   Then users only need `export SIAM_MODEL_DIR=...` before running `siam-pred`.
 - Model 4: the list of the hugging face repo files is cached in `siam_model_v04/hf_repo_files.txt`: once the files are
-  downloaded, no internet connection is needed. Delete this file to see new models added on hugging face.
+  downloaded, no internet connection is needed. Delete this file to see new models added on hugging face
+  (a cache written by an older version, without the file sizes, is refreshed automatically once).
 - Docker / Singularity: the weights go to `/models` in the container, mount a host folder there
   (see [Installation](installation.md#docker-or-singularity)).
 
