@@ -17,7 +17,7 @@ if __name__ == "__main__":
     parser.add_argument('-n', '--nb_fold', help='model 4: only the first n folds of each model (default 0 : all)',
                         default=0, type=int, required=False)
     parser.add_argument('--lowres', action='store_true', required=False,
-                        help='model 4: only the low res (1mm) tissue model')
+                        help='model 4: no 0.5mm cascade model (low res 1mm tissue model + the regions of -r)')
     args = parser.parse_args()
 
     get_model_path_and_fold(num_model=args.model, regions=parse_region_list(args.region),
