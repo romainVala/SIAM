@@ -67,10 +67,10 @@ def main():
                              "Tissues without sub-region prediction are set to the first final label of their region : "
                              "CSF 1, WM 3, Cereb 5, Head 11, GM 39, Thal 239, deep_nuclei 273, Skull 329, Lesion 353")
 
-    parser.add_argument('-voxelsize', default=0, type=float, required=False,
+    parser.add_argument('--zoom', default=0, type=float, required=False,
                         help="float, default 0 : the voxel size is read from the nifti header. "
-                             "x.x > 0 : the header voxel size is replaced by x.x mm isotropic (!!without reslicing!!), "
-                             "equivalent to a zoom (ex: small baby heads). "
+                             "x.x > 0 : the voxel size is the header voxel size * x.x, per axis (!!without reslicing!!), "
+                             "ex: 1.3 enlarges the head by 30%% (small baby heads), 0.8 shrinks it. "
                              "-1 (model 4 only) : header voxel size kept for the low res (1mm) models, set to 0.5mm for "
                              "the high res models to avoid the resampling. "
                              "The models were trained with a scaling factor in [0.7 1.3]. "
@@ -126,7 +126,7 @@ def main():
                regions = regions,
                lowres = args.lowres,
                verbose=args.verbose,
-               voxel_size=args.voxelsize,
+               zoom=args.zoom,
                num_process=args.nbworker,
                save_proba = args.save_proba,
                save_highres = args.HR,

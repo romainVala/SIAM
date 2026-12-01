@@ -112,23 +112,35 @@ def _canonical_to_original(image, st):
     return tio.Resample(target=reference)(image)
 
 
+def _input_spacing(native_spacing, forced_spacing=None, spacing_zoom=None):
+    """
+    Spacing given to nnUNet (the image is not resliced, only its declared spacing changes) :
+    forced_spacing if set (zoom -1), else header spacing * spacing_zoom (per axis, zoom > 0), else header spacing.
+    """
+    if forced_spacing is not None:
+        return [float(s) for s in forced_spacing]
+    zoom = 1.0 if spacing_zoom is None else float(spacing_zoom)
+    return [float(s) * zoom for s in native_spacing]
+
+
 class CanonicalNiftiIO(BaseReaderWriter):
     """
     In-memory equivalent of the former toCano_ file:
-      read  : reorientation to RAS (tio.ToCanonical) ; spacing optionally forced (forced_spacing)
+      read  : reorientation to RAS (tio.ToCanonical) ; spacing optionally zoomed (spacing_zoom) or forced (forced_spacing)
       write : optional tissue mask (sub-regions), then back to the original grid with the true affine
     forced_spacing is given in nnUNet array order (z, y, x), before transpose_forward.
     """
     supported_file_endings = ['.nii.gz', '.nii']
 
-    def __init__(self, forced_spacing=None):
+    def __init__(self, forced_spacing=None, spacing_zoom=None):
         super().__init__()
         self.forced_spacing = forced_spacing
+        self.spacing_zoom = spacing_zoom
 
     def read_images(self, image_fnames):
         data, st = _tio_to_nnunet([tio.ScalarImage(_find_nifti(f)) for f in image_fnames])
-        spacing = self.forced_spacing if self.forced_spacing is not None else st['native_spacing']
-        return data, {'spacing': [float(s) for s in spacing], 'siam_stuff': st}
+        spacing = _input_spacing(st['native_spacing'], self.forced_spacing, self.spacing_zoom)
+        return data, {'spacing': spacing, 'siam_stuff': st}
 
     def read_seg(self, seg_fname):
         return self.read_images((seg_fname,))
@@ -157,7 +169,8 @@ class PlansManagerCanonical(PlansManager):
     """Plans manager returning CanonicalNiftiIO (must stay at module level : pickled for nnUNet workers)."""
     @property
     def image_reader_writer_class(self):
-        return partial(CanonicalNiftiIO, forced_spacing=self.plans.get('siam_forced_spacing'))
+        return partial(CanonicalNiftiIO, forced_spacing=self.plans.get('siam_forced_spacing'),
+                       spacing_zoom=self.plans.get('siam_spacing_zoom'))
 
 
 # ============================================================================
@@ -269,7 +282,7 @@ def _model_spacing_before_transpose(plans_manager, configuration_manager):
     """Target spacing of the model, expressed in the reader array order (before transpose_forward)."""
     spacing = configuration_manager.spacing
     if len(spacing) != 3:
-        raise ValueError('model spacing options (voxel_size < 0, save_highres) only supported for 3d configurations')
+        raise ValueError('model spacing options (zoom -1, save_highres) only supported for 3d configurations')
     return [float(spacing[i]) for i in plans_manager.transpose_backward]
 
 
@@ -290,7 +303,7 @@ class nnUNetPredictorSIAM(nnUNetPredictor):
     """
     - force_no_background : label 0 cannot be predicted (sub-regions)
     - CanonicalNiftiIO reader : no toCano_ file written on disk
-    - voxel_size : 0 header spacing / >0 forced isotropic spacing / <0 reference spacing (see spacing_mode)
+    - zoom : 0 header spacing / >0 header spacing * zoom (per axis) / -1 reference spacing (see spacing_mode)
     - predict_from_nnunet_arrays : in-memory inputs (sub-region crops)
     - save_highres : also save the segmentation at the model resolution (models at highres_spacing only)
     """
@@ -298,17 +311,20 @@ class nnUNetPredictorSIAM(nnUNetPredictor):
     # -1e4 and not -inf : logits are float16 in nnUNet (max ~65504),
     # and -inf would give NaN when the logits are resampled (spline)
     BG_LOGIT = -1e4
-    voxel_size = 0
-    reference_spacing = None    # voxel_size < 0 : finest model spacing of the pipeline (set by nn_predict)
+    zoom = 0
+    reference_spacing = None    # zoom -1 : finest model spacing of the pipeline (set by nn_predict)
     spacing_mode = 'reference'  # 'reference' or 'matching' (see nn_predict)
     save_highres = False        # toggled by nn_predict (False for the cascade low res stage)
     highres_spacing = None      # spacing of the final tissue model (set by nn_predict)
     highres_prefix = None
 
+    def _compute_spacing_zoom(self):
+        """zoom > 0 : factor applied to the header spacing of each case (per axis)"""
+        return float(self.zoom) if self.zoom > 0 else None
+
     def _compute_forced_spacing(self):
-        if self.voxel_size > 0:
-            return [float(self.voxel_size)] * 3
-        if self.voxel_size == 0:
+        """zoom -1 : spacing forced for all the cases (reference spacing)"""
+        if self.zoom >= 0:
             return None
         model_spacing = _model_spacing_before_transpose(self.plans_manager, self.configuration_manager)
         reference = self.reference_spacing if self.reference_spacing is not None else model_spacing
@@ -339,10 +355,17 @@ class nnUNetPredictorSIAM(nnUNetPredictor):
             raise ValueError(f'file_ending {self.dataset_json["file_ending"]} != {SEG_EXT}')
 
         forced_spacing = self._compute_forced_spacing()
-        if self.voxel_size != 0:
-            print(f'model spacing {self.configuration_manager.spacing} : '
-                  f'input spacing {"forced to " + str(forced_spacing) if forced_spacing else "from header"}')
+        spacing_zoom = self._compute_spacing_zoom()
+        if self.zoom != 0:
+            if forced_spacing:
+                input_spacing = f'forced to {forced_spacing}'
+            elif spacing_zoom:
+                input_spacing = f'header spacing * {spacing_zoom:g}'
+            else:
+                input_spacing = 'from header'
+            print(f'model spacing {self.configuration_manager.spacing} : input spacing {input_spacing}')
         self.plans_manager.plans['siam_forced_spacing'] = forced_spacing
+        self.plans_manager.plans['siam_spacing_zoom'] = spacing_zoom
         self.plans_manager.plans['siam_highres_prefix'] = self._compute_highres_prefix()
         self.plans_manager.__class__ = PlansManagerCanonical  # inject our reader/writer
 
@@ -382,7 +405,8 @@ class nnUNetPredictorSIAM(nnUNetPredictor):
         """In-memory inputs (output of _tio_to_nnunet) : nothing written on disk except the predictions."""
         self._save_output_jsons(os.path.dirname(output_files_truncated[0]))  # needed by regroup_regions
         forced = self.plans_manager.plans.get('siam_forced_spacing')
-        properties = [{'spacing': [float(s) for s in (forced if forced is not None else st['native_spacing'])],
+        spacing_zoom = self.plans_manager.plans.get('siam_spacing_zoom')
+        properties = [{'spacing': _input_spacing(st['native_spacing'], forced, spacing_zoom),
                        'siam_stuff': st} for st in siam_stuffs]
         return self.predict_from_list_of_npy_arrays(
             arrays, None, properties, output_files_truncated,
@@ -395,7 +419,7 @@ def get_nn_predictor(
         use_tta: bool = False,
         device: torch.device = torch.device('cuda'),
         verbose: bool = False,
-        voxel_size=0,
+        zoom=0,
 ):
     os.environ['nnUNet_compile'] = 'F'
     # nnUNet only honours perform_everything_on_device on CUDA, and prints
@@ -411,7 +435,7 @@ def get_nn_predictor(
             verbose=verbose,
             verbose_preprocessing=verbose
         )
-    predictor.voxel_size = voxel_size
+    predictor.zoom = zoom
     return predictor
 
 
@@ -742,7 +766,7 @@ def nn_predict(
         nb_fold: int = 0,
         regions='all',
         lowres: bool = False,
-        voxel_size=0,
+        zoom=0,
         model_spacing_mode='matching',
         verbose: bool = False,
         num_process=8,
@@ -754,12 +778,13 @@ def nn_predict(
     regions : list of region names (ex ['CSF', 'GM_allen', 'WM']), 'all' : all regions, [] : no region
     lowres  : (model 4) only the low res (1mm) tissue model, same output names
     nb_fold : only the first nb_fold folds of each model (0 : all), only those are downloaded
-    voxel_size :
+    zoom :
         0  : spacing from the nifti header
-        >0 : forced isotropic spacing, for all models
-        <0 : reference spacing = finest model spacing of the pipeline ; models at this
+        >0 : spacing = nifti header spacing * zoom (per axis, so anisotropic inputs keep their
+             anisotropy), for all models. The image is not resliced : zoom > 1 enlarges the head
+        -1 : reference spacing = finest model spacing of the pipeline ; models at this
              resolution see the image with exactly their spacing (no interpolation)
-    model_spacing_mode (only used if voxel_size < 0), for models at another resolution :
+    model_spacing_mode (only used if zoom -1), for models at another resolution :
         'reference' : image declared at the reference spacing, then resampled by nnUNet
                       (consistent scaling for all models, as the cascade low res stage)
         'matching'  : true header spacing (only models at the reference resolution are forced)
@@ -806,8 +831,12 @@ def nn_predict(
     input_files = io_files.input_files
     output_files = io_files.output_files  # without extension
 
-    predictor = get_nn_predictor(use_tta=False, device=device, verbose=verbose, voxel_size=voxel_size)
-    if voxel_size < 0:
+    if zoom < 0 and zoom != -1:
+        raise ValueError(f'zoom {zoom} : must be 0 (header spacing), > 0 (header spacing * zoom) or -1')
+    if zoom > 0 and not 0.7 <= zoom <= 1.3:
+        print(f'WARNING zoom {zoom:g} outside [0.7 1.3], the scaling range used for the training of the models')
+    predictor = get_nn_predictor(use_tta=False, device=device, verbose=verbose, zoom=zoom)
+    if zoom < 0:
         spacings = [_get_model_spacing(m) for m in _flatten_models(folder_with_parameter_files)]
         predictor.reference_spacing = min(spacings, key=lambda s: float(np.prod(s)))
         predictor.spacing_mode = model_spacing_mode
