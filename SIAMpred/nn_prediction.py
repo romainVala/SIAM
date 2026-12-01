@@ -336,6 +336,8 @@ class nnUNetPredictorSIAM(nnUNetPredictor):
     BG_LOGIT = -1e4
     zoom = 0
     auto_zoom_spacing = None    # zoom -1 : spacing of the final tissue model (set by nn_predict)
+    zoom_highres_only = False   # zoom only for the models at the final tissue model spacing (set by nn_predict)
+    tissue_spacing = None       # spacing of the final tissue model (set by nn_predict)
     save_highres = False        # toggled by nn_predict (False for the cascade low res stage)
     highres_spacing = None      # spacing of the final tissue model (set by nn_predict)
     highres_prefix = None
@@ -364,6 +366,12 @@ class nnUNetPredictorSIAM(nnUNetPredictor):
 
         spacing_zoom = self._compute_spacing_zoom()
         auto_zoom_spacing = self.auto_zoom_spacing if self.zoom < 0 else None
+        if self.zoom != 0 and self.zoom_highres_only:
+            model_spacing = _model_spacing_before_transpose(self.plans_manager, self.configuration_manager)
+            if not np.allclose(model_spacing, self.tissue_spacing, atol=1e-3):
+                spacing_zoom = auto_zoom_spacing = None
+                print(f'model spacing {self.configuration_manager.spacing} : input spacing from header '
+                      f'(zoom only for the models at {self.tissue_spacing})')
         if spacing_zoom:
             print(f'model spacing {self.configuration_manager.spacing} : input spacing header spacing * {spacing_zoom:g}')
         elif auto_zoom_spacing:
@@ -775,6 +783,7 @@ def nn_predict(
         num_process=8,
         save_proba=False,
         save_highres=False,
+        zoom_highres_only=False,
         do_merge_regions=False,
 ):
     """
@@ -790,6 +799,10 @@ def nn_predict(
              the final tissue model sees the image at exactly its spacing (no resampling).
              Only for isotropic voxels (AUTO_ZOOM_ISOTROPY_TOL) and a zoom in AUTO_ZOOM_RANGE,
              otherwise ValueError (checked for all the inputs before the prediction)
+    zoom_highres_only :
+        if True (option --zoom_highres_only), the zoom (> 0 or -1) is only applied to the models at the spacing of the
+        final tissue model (ex model 4 : 0.5mm cascade stage and 0.5mm region models), the other models (ex 1mm first
+        cascade stage) see the header spacing
     do_merge_regions :
         if True (option --regroup_regions), regroup_regions is run at the end of the prediction
         (only for models with sub-regions)
@@ -838,6 +851,13 @@ def nn_predict(
     if zoom > 0 and not 0.7 <= zoom <= 1.3:
         print(f'WARNING zoom {zoom:g} outside [0.7 1.3], the scaling range used for the training of the models')
     predictor = get_nn_predictor(use_tta=False, device=device, verbose=verbose, zoom=zoom)
+    if zoom_highres_only and zoom != 0:
+        predictor.zoom_highres_only = True
+        predictor.tissue_spacing = _get_model_spacing(tissue_model)
+        if model_type not in ('cascade', 'cascade_subregion'):
+            raise ValueError('--zoom_highres_only : no effect with a single resolution model (models 0-3, --lowres) : '
+                             'use --zoom alone')
+        print(f'zoom only for the models at the spacing of the final tissue model {predictor.tissue_spacing}')
     if zoom < 0:
         predictor.auto_zoom_spacing = _get_model_spacing(tissue_model)
         print(f'zoom -1 : auto zoom to the spacing of the final tissue model {predictor.auto_zoom_spacing}')

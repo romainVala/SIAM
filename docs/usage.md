@@ -31,7 +31,7 @@ Output of `siam-pred -h`:
 
 ```
 usage: siam-pred [-h] -i INPUT [-o OUTPUT] [-device DEVICE] [--verbose] [-m MODEL] [-n NB_FOLD] [-r REGION] [--lowres]
-                 [--save_proba] [--regroup_regions] [--zoom ZOOM] [-nbworker NBWORKER] [--HR]
+                 [--save_proba] [--regroup_regions] [--zoom ZOOM] [--zoom_highres_only] [-nbworker NBWORKER] [--HR]
 
 options:
   -h, --help            show this help message and exit
@@ -69,6 +69,10 @@ options:
                         model sees the image without resampling (isotropic voxels only, with a zoom in [0.7 1.3],
                         otherwise error before any prediction). The models were trained with a scaling factor in [0.7
                         1.3]. The result is converted back to the original resolution and orientation
+  --zoom_highres_only   with --zoom (x.x or -1) : the zoom is only applied to the models at the resolution of the
+                        final tissue model (model 4 : the 0.5mm models), the other models (model 4 : the 1mm first
+                        stage) see the header voxel size. Ex: a 0.35mm volume, zoomed for the 0.5mm models but not for
+                        the 1mm one. Error with a single resolution model (models 0-3, --lowres)
   -nbworker NBWORKER    gpu only : number of worker processes reading/preprocessing and writing the cases (each one
                         holds a whole case in RAM), default is 4, reduce if memory issues. On cpu, at most 2 workers,
                         and the network uses all the available cpus
@@ -128,6 +132,12 @@ Size: ~5 GB for the default model, up to ~20 GB for `-m 4` (all regions and fold
   [0.7 1.3], so a voxel size in [0.385 0.71] mm for model 4, [0.77 1.43] mm with `--lowres`, [0.58 1.07] mm for models 2 and 3.
   Otherwise the prediction stops with an explicit error, before predicting anything (all the inputs are checked first):
   reslice the volume to an isotropic voxel size in this range, or use `--zoom 0` or `--zoom x.x`.
+
+- `--zoom_highres_only` (with `--zoom x.x` or `--zoom -1`, model 4 with its two resolutions) : the zoom is only applied to
+  the models at the resolution of the final tissue model (0.5 mm cascade stage and 0.5 mm region models); the 1 mm first
+  stage sees the header voxel size (no zoom), which may give less errors for inputs far from 1 mm. Ex: a 0.35 mm volume
+  zoomed for the 0.5 mm models only. With `--zoom -1`, the range check applies to the 0.5 mm model (voxel size in
+  [0.385 0.71] mm). Error with a single resolution model (models 0-3, `--lowres`).
 
 The previous option `-voxelsize x.x` (voxel size forced to x.x mm isotropic) is replaced by `--zoom`:
 `-voxelsize x.x` on an isotropic image with a voxel size v is now `--zoom x.x/v`.

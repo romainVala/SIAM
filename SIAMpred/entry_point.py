@@ -76,6 +76,11 @@ def main():
                              "(isotropic voxels only, with a zoom in [0.7 1.3], otherwise error before any prediction). "
                              "The models were trained with a scaling factor in [0.7 1.3]. "
                              "The result is converted back to the original resolution and orientation")
+    parser.add_argument('--zoom_highres_only', action='store_true', required=False,
+                        help="with --zoom (x.x or -1) : the zoom is only applied to the models at the resolution of the "
+                             "final tissue model (model 4 : the 0.5mm models), the other models (model 4 : the 1mm first "
+                             "stage) see the header voxel size. Ex: a 0.35mm volume, zoomed for the 0.5mm models but "
+                             "not for the 1mm one. Error with a single resolution model (models 0-3, --lowres)")
     parser.add_argument('-nbworker', default=4, type=int, required=False,
                         help=" gpu only : number of worker processes reading/preprocessing and writing the cases "
                              "(each one holds a whole case in RAM), default is 4, reduce if memory issues. "
@@ -130,6 +135,7 @@ def main():
                lowres = args.lowres,
                verbose=args.verbose,
                zoom=args.zoom,
+               zoom_highres_only=args.zoom_highres_only,
                num_process=args.nbworker,
                save_proba = args.save_proba,
                save_highres = args.HR,
