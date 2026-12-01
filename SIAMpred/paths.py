@@ -295,6 +295,9 @@ def download_hf_files(repo_id, files, local_root, models=None, download_changed=
         state = (f'{_fmt_size(sum(sizes.get(f, 0) for f in mmiss))} to download' if mmiss else 'already local') \
             if known else ('to download' if mmiss else 'already local')
         name = m.split('/')[-2] if m.startswith('regions/') else 'tissue ' + m.split('__')[-1]  # 3d_lowres ...
+        small = [f[len(prefix):] for f in mmiss if '/fold_' not in f]  # only json files missing (no checkpoint)
+        if mmiss and len(small) == len(mmiss):
+            state += f' ({", ".join(small)})'
         print(f'    {name:42s} {nfold} fold(s)  {state}')
     if sizes:
         full = sum(v for k, v in sizes.items() if '/fold_' in k or k.endswith('.json'))
