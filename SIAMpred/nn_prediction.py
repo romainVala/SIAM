@@ -319,6 +319,13 @@ def _get_model_spacing(model_folder):
     """Target spacing of a model folder (Trainer__Plans__configuration), without initializing the network."""
     configuration = os.path.basename(os.path.normpath(model_folder)).split('__')[-1]
     pm = PlansManager(join(model_folder, 'plans.json'))
+    available = list(pm.plans['configurations'].keys())
+    if configuration not in available:
+        # folder not named Trainer__Plans__configuration (ex model v0.3 pred_DS108_LcsfP_Ano) : 3d_fullres
+        if '3d_fullres' not in available:
+            raise ValueError(f'{model_folder} : configuration not found in the folder name, and no 3d_fullres in '
+                             f'the plans ({available})')
+        configuration = '3d_fullres'
     return _model_spacing_before_transpose(pm, pm.get_configuration(configuration))
 
 
