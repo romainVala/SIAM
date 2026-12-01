@@ -234,6 +234,17 @@ def _fmt_size(nbytes):
     return f'{nbytes / 1e6:.0f} MB' if nbytes >= 1e6 else f'{max(1, round(nbytes / 1e3))} KB'
 
 
+def _is_network_error(e):
+    """connection / timeout / proxy errors (requests, httpx, huggingface_hub), looking at the exception chain"""
+    names = ('ConnectError', 'ConnectionError', 'ConnectTimeout', 'Timeout', 'ProxyError', 'LocalEntryNotFoundError',
+             'OfflineModeIsEnabled', 'NameResolutionError', 'MaxRetryError')
+    while e is not None:
+        if isinstance(e, (ConnectionError, TimeoutError)) or any(n in type(e).__name__ for n in names):
+            return True
+        e = e.__cause__ or e.__context__
+    return False
+
+
 def _update_changed_jsons(repo_id, changed, local_root, sizes):
     """json files (plans, dataset) whose local size differs from the one listed on hugging face : downloaded again.
     Never fatal (no internet on a compute node ...) : the local file is kept. After a download, the listed size is
@@ -244,8 +255,9 @@ def _update_changed_jsons(repo_id, changed, local_root, sizes):
         try:
             hf_hub_download(repo_id, f, local_dir=local_root, force_download=True, etag_timeout=5)
         except Exception as e:
+            why = 'no network access ?' if _is_network_error(e) else type(e).__name__
             print(f'WARNING {f} differs from the hugging face version but can not be downloaded '
-                  f'({type(e).__name__}), the local file is kept')
+                  f'({why}), the local file is kept')
             continue
         print(f'updated from hugging face : {f}')
         sizes[f] = os.path.getsize(join(local_root, f))
@@ -288,8 +300,19 @@ def download_hf_files(repo_id, files, local_root, models=None, download_changed=
         full = sum(v for k, v in sizes.items() if '/fold_' in k or k.endswith('.json'))
         print(f'(all the v0.4 models (default + --lowres) are {_fmt_size(full)} : only the models above are '
               f'downloaded. Delete {local_root} if no more used)')
-    for f in missing:
-        hf_hub_download(repo_id, f, local_dir=local_root)
+    for k, f in enumerate(missing):
+        try:
+            hf_hub_download(repo_id, f, local_dir=local_root)
+        except Exception as e:
+            if not _is_network_error(e):
+                raise
+            raise RuntimeError(
+                f'\n\nCannot reach hugging face to download the model files ({type(e).__name__}: {e}).\n'
+                f'{len(missing) - k} file(s) still missing in {local_root}, ex: {f}\n'
+                f'No network access from this machine ? Possible solutions :\n'
+                f'  - set the proxy (HTTPS_PROXY environment variable, or "module load proxy" on a cluster)\n'
+                f'  - download the weights from a machine with internet into the same model folder, with the same '
+                f'options : python SIAMpred/download_model_weights.py -m 4 ...\n') from e
 
 
 def _region_pool(dataset_name):
