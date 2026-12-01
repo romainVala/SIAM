@@ -69,14 +69,20 @@ def main():
                              "Tissues without sub-region prediction are set to the first final label of their region : "
                              "CSF 1, WM 3, Cereb 5, Head 11, GM 39, Thal 239, deep_nuclei 273, Skull 329, Lesion 353")
 
-    parser.add_argument('-voxelsize', default=0, type=float, required=False,
+    parser.add_argument('--zoom', default=0, type=float, required=False,
                         help="float, default 0 : the voxel size is read from the nifti header. "
-                             "x.x > 0 : the header voxel size is replaced by x.x mm isotropic (!!without reslicing!!), "
-                             "equivalent to a zoom (ex: small baby heads). "
-                             "-1 (model 4 only) : header voxel size kept for the low res (1mm) models, set to 0.5mm for "
-                             "the high res models to avoid the resampling. "
+                             "x.x > 0 : the voxel size is the header voxel size * x.x, per axis (!!without reslicing!!), "
+                             "ex: 1.3 enlarges the head by 30%% (small baby heads), 0.8 shrinks it. "
+                             "-1 : automatic zoom = resolution of the final tissue model (0.5mm model 4, 1mm with --lowres, "
+                             "0.75mm models 2 3) / real voxel size, so that this model sees the image without resampling "
+                             "(isotropic voxels only, with a zoom in [0.7 1.3], otherwise error before any prediction). "
                              "The models were trained with a scaling factor in [0.7 1.3]. "
                              "The result is converted back to the original resolution and orientation")
+    parser.add_argument('--zoom_highres_only', action='store_true', required=False,
+                        help="with --zoom (x.x or -1) : the zoom is only applied to the models at the resolution of the "
+                             "final tissue model (model 4 : the 0.5mm models), the other models (model 4 : the 1mm first "
+                             "stage) see the header voxel size. Ex: a 0.35mm volume, zoomed for the 0.5mm models but "
+                             "not for the 1mm one. Error with a single resolution model (models 0-3, --lowres)")
     parser.add_argument('-nbworker', default=4, type=int, required=False,
                         help=" gpu only : number of worker processes reading/preprocessing and writing the cases "
                              "(each one holds a whole case in RAM), default is 4, reduce if memory issues. "
@@ -85,6 +91,8 @@ def main():
                         help="also save the segmentation at the resolution of the final tissue model, without interpolation back to the input grid (prefix r05_ for model 4, r075_ for 0.75mm models)")
 
     args = parser.parse_args()
+    if args.zoom < 0 and args.zoom != -1:
+        parser.error(f'--zoom {args.zoom:g} : must be 0 (header voxel size), > 0 (header voxel size * zoom) or -1')
 
     device_arg = args.device
     if device_arg == 'cuda':
@@ -128,7 +136,8 @@ def main():
                regions = regions,
                lowres = args.lowres,
                verbose=args.verbose,
-               voxel_size=args.voxelsize,
+               zoom=args.zoom,
+               zoom_highres_only=args.zoom_highres_only,
                num_process=args.nbworker,
                save_proba = args.save_proba,
                save_highres = args.HR,

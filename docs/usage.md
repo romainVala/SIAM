@@ -31,7 +31,7 @@ Output of `siam-pred -h`:
 
 ```
 usage: siam-pred [-h] -i INPUT [-o OUTPUT] [-device DEVICE] [--verbose] [-m MODEL] [-n NB_FOLD] [-r REGION] [--lowres]
-                 [--save_proba] [--regroup_regions] [-voxelsize VOXELSIZE] [-nbworker NBWORKER] [--HR]
+                 [--save_proba] [--regroup_regions] [--zoom ZOOM] [--zoom_highres_only] [-nbworker NBWORKER] [--HR]
 
 options:
   -h, --help            show this help message and exit
@@ -64,11 +64,17 @@ options:
                         rerun with the same -i -o -m options to only regroup). Tissues without sub-region prediction
                         are set to the first final label of their region : CSF 1, WM 3, Cereb 5, Head 11, GM 39, Thal
                         239, deep_nuclei 273, Skull 329, Lesion 353
-  -voxelsize VOXELSIZE  float, default 0 : the voxel size is read from the nifti header. x.x > 0 : the header voxel
-                        size is replaced by x.x mm isotropic (!!without reslicing!!), equivalent to a zoom (ex: small
-                        baby heads). -1 (model 4 only) : header voxel size kept for the low res (1mm) models, set to
-                        0.5mm for the high res models to avoid the resampling. The models were trained with a scaling
-                        factor in [0.7 1.3]. The result is converted back to the original resolution and orientation
+  --zoom ZOOM           float, default 0 : the voxel size is read from the nifti header. x.x > 0 : the voxel size is
+                        the header voxel size * x.x, per axis (!!without reslicing!!), ex: 1.3 enlarges the head by
+                        30% (small baby heads), 0.8 shrinks it. -1 : automatic zoom = resolution of the final tissue
+                        model (0.5mm model 4, 1mm with --lowres, 0.75mm models 2 3) / real voxel size, so that this
+                        model sees the image without resampling (isotropic voxels only, with a zoom in [0.7 1.3],
+                        otherwise error before any prediction). The models were trained with a scaling factor in [0.7
+                        1.3]. The result is converted back to the original resolution and orientation
+  --zoom_highres_only   with --zoom (x.x or -1) : the zoom is only applied to the models at the resolution of the
+                        final tissue model (model 4 : the 0.5mm models), the other models (model 4 : the 1mm first
+                        stage) see the header voxel size. Ex: a 0.35mm volume, zoomed for the 0.5mm models but not for
+                        the 1mm one. Error with a single resolution model (models 0-3, --lowres)
   -nbworker NBWORKER    gpu only : number of worker processes reading/preprocessing and writing the cases (each one
                         holds a whole case in RAM), default is 4, reduce if memory issues. On cpu, at most 2 workers,
                         and the network uses all the available cpus
@@ -115,18 +121,35 @@ Size: ~5 GB for the default model, up to ~20 GB for `-m 4` (all regions and fold
 - Docker / Singularity: the weights go to `/models` in the container, mount a host folder there
   (see [Installation](installation.md#docker-or-singularity)).
 
-## Voxel size (`-voxelsize`)
+## Zoom (`--zoom`)
 
-- `-voxelsize 0` (default) : the voxel size is read from the nifti header.
-- `-voxelsize x.x` : the header voxel size is ignored and replaced by x.x mm (isotropic), without reslicing: this is a zoom
-  of the head. Useful for small heads: for newborn brains, multiply the voxel size by ~1.4 to get a Total Intracranial Volume
-  similar to an adult brain. Only use it with (nearly) isotropic inputs.
-- `-voxelsize -1` (model 4 only) : the header voxel size is kept for the low resolution (1 mm) models (no zoom), and set to
-  0.5 mm for the high resolution models, to avoid the resampling (and the nearest neighbour interpolation back of the labels,
-  which can lose small structures). Best for inputs with an isotropic resolution close to 0.5 mm.
+- `--zoom 0` (default) : the voxel size is read from the nifti header.
+- `--zoom x.x` : the voxel size given to the model is the header voxel size multiplied by x.x, on each axis, without
+  reslicing: this is a zoom of the head. `--zoom 1.3` enlarges the head by 30 % (in each direction), `--zoom 0.8`
+  shrinks it by 20 %. Useful for small heads: for newborn brains, use a zoom of ~1.4 to get a Total Intracranial Volume
+  similar to an adult brain. Since each axis is multiplied, anisotropic inputs keep their anisotropy
+  (ex: 0.5x0.5x2 mm with `--zoom 1.2` gives 0.6x0.6x2.4 mm). `--zoom 1` is the same as the default.
+- `--zoom -1` : automatic zoom, computed for each input: zoom = resolution of the final tissue model / real voxel size,
+  with the resolution of the final tissue model = 0.5 mm for model 4, 1 mm with `--lowres`, 0.75 mm for models 2 and 3.
+  This zoom is applied to all the models of the prediction (same head size for all), and the final tissue model sees the
+  image at exactly its own resolution: no resampling (and no nearest neighbour interpolation back of the labels, which can
+  lose small structures). Ex: a 0.6 mm input with model 4 gets a zoom of 0.83, a 0.9 mm input with `--lowres` a zoom of 1.11.
+  It needs isotropic voxels (less than 5 % difference between the 3 dimensions) and a zoom in the training range
+  [0.7 1.3], so a voxel size in [0.385 0.71] mm for model 4, [0.77 1.43] mm with `--lowres`, [0.58 1.07] mm for models 2 and 3.
+  Otherwise the prediction stops with an explicit error, before predicting anything (all the inputs are checked first):
+  reslice the volume to an isotropic voxel size in this range, or use `--zoom 0` or `--zoom x.x`.
+
+- `--zoom_highres_only` (with `--zoom x.x` or `--zoom -1`, model 4 with its two resolutions) : the zoom is only applied to
+  the models at the resolution of the final tissue model (0.5 mm cascade stage and 0.5 mm region models); the 1 mm first
+  stage sees the header voxel size (no zoom), which may give less errors for inputs far from 1 mm. Ex: a 0.35 mm volume
+  zoomed for the 0.5 mm models only. With `--zoom -1`, the range check applies to the 0.5 mm model (voxel size in
+  [0.385 0.71] mm). Error with a single resolution model (models 0-3, `--lowres`).
+
+The previous option `-voxelsize x.x` (voxel size forced to x.x mm isotropic) is replaced by `--zoom`:
+`-voxelsize x.x` on an isotropic image with a voxel size v is now `--zoom x.x/v`.
 
 Note: the prediction always reorients the image to canonical (RAS) and resamples it to the model resolution
 (0.75 mm for models 2 and 3, 1 mm and 0.5 mm for model 4); the labels are then resampled back to the original grid and orientation.
 
-**Warning**: the models were trained with a scaling factor in the range [0.7 1.3]. Changing the voxel size beyond
-(real voxel size / forced voxel size outside this range) will probably start failing.
+**Warning**: the models were trained with a scaling factor in the range [0.7 1.3]. A zoom outside this range
+will probably start failing (a warning is printed).
