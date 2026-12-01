@@ -1013,7 +1013,12 @@ def regroup_regions(
     else:
         pred_regex = f'^{out_prefix}.*nii'
 
-    fpreds = gfile(pred_dir, pred_regex)
+    def _our_preds(folder):
+        # same output folder (absolute -o) : the --lowres outputs (<prefix>_res1mm_*) are not ours
+        fp = gfile(folder, pred_regex)
+        return fp if lowres else [f for f in fp if not os.path.basename(f).startswith(out_prefix + LOWRES_SUFFIX)]
+
+    fpreds = _our_preds(pred_dir)
 
     dreg = gdir(pred_dir, '^pred_reg')
     if model_type in ('subregion', 'cascade_subregion'):
@@ -1025,7 +1030,7 @@ def regroup_regions(
             print(f'ignoring region outputs of other models : {[os.path.basename(d) for d in ignored]}')
         dreg = [d for d in dreg if os.path.basename(d) in expected]
     for region_dir in dreg:
-        if not (len(gfile(region_dir, pred_regex)) == len(fpreds)):
+        if not (len(_our_preds(region_dir)) == len(fpreds)):
             raise FileNotFoundError(f"missing prediction in {region_dir}")
 
     print(f'found  {len(fpreds)} predictions and {len(dreg)} region (all predicted)')
