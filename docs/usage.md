@@ -67,8 +67,8 @@ options:
                         30% (small baby heads), 0.8 shrinks it. -1 : automatic zoom = resolution of the final tissue
                         model (0.5mm model 4, 1mm with --lowres, 0.75mm models 2 3) / real voxel size, so that this
                         model sees the image without resampling (isotropic voxels only, with a zoom in [0.7 1.3],
-                        otherwise warning and header voxel size kept). The models were trained with a scaling factor
-                        in [0.7 1.3]. The result is converted back to the original resolution and orientation
+                        otherwise error before any prediction). The models were trained with a scaling factor in [0.7
+                        1.3]. The result is converted back to the original resolution and orientation
   -nbworker NBWORKER    gpu only : number of worker processes reading/preprocessing and writing the cases (each one
                         holds a whole case in RAM), default is 4, reduce if memory issues. On cpu, at most 2 workers,
                         and the network uses all the available cpus
@@ -126,8 +126,8 @@ Size: ~5 GB for the default model, up to ~20 GB for `-m 4` (all regions and fold
   lose small structures). Ex: a 0.6 mm input with model 4 gets a zoom of 0.83, a 0.9 mm input with `--lowres` a zoom of 1.11.
   It needs isotropic voxels (less than 5 % difference between the 3 dimensions) and a zoom in the training range
   [0.7 1.3], so a voxel size in [0.385 0.71] mm for model 4, [0.77 1.43] mm with `--lowres`, [0.58 1.07] mm for models 2 and 3.
-  Otherwise a warning is printed and the header voxel size is kept for this input (reslice it to an isotropic voxel size
-  to use `--zoom -1`).
+  Otherwise the prediction stops with an explicit error, before predicting anything (all the inputs are checked first):
+  reslice the volume to an isotropic voxel size in this range, or use `--zoom 0` or `--zoom x.x`.
 
 The previous option `-voxelsize x.x` (voxel size forced to x.x mm isotropic) is replaced by `--zoom`:
 `-voxelsize x.x` on an isotropic image with a voxel size v is now `--zoom x.x/v`.

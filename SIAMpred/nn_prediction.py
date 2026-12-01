@@ -116,29 +116,29 @@ AUTO_ZOOM_RANGE = (0.7, 1.3)     # zoom -1 : scaling range used for the training
 AUTO_ZOOM_ISOTROPY_TOL = 0.05    # zoom -1 : max relative difference between the voxel dimensions
 
 
-def _auto_zoom(native_spacing, target_spacing):
+def _auto_zoom(native_spacing, target_spacing, name=''):
     """
     zoom -1 : zoom = model spacing / real voxel size, so that the final tissue model sees the image at exactly
-    its own spacing (no resampling). Returns the per axis spacing to use, or None (header spacing kept, with a
-    warning) if the voxel is not isotropic or if the zoom is outside AUTO_ZOOM_RANGE.
+    its own spacing (no resampling). Returns the per axis spacing to use.
+    ValueError if the voxel is not isotropic or if the zoom is outside AUTO_ZOOM_RANGE.
     """
     native = np.asarray(native_spacing, dtype=float)
-    target = np.asarray(target_spacing, dtype=float)
+    target = float(np.mean(target_spacing))
     vox = float(native.mean())
     native_str = 'x'.join(f'{v:g}' for v in native)
-    if native.max() - native.min() > AUTO_ZOOM_ISOTROPY_TOL * vox:
-        print(f'WARNING zoom -1 : voxel size {native_str} mm is not isotropic : header voxel size kept (no zoom). '
-              f'Reslice the volume to an isotropic voxel size to use --zoom -1')
-        return None
-    zoom = float(target.mean()) / vox
     lo, hi = AUTO_ZOOM_RANGE
+    if native.max() - native.min() > AUTO_ZOOM_ISOTROPY_TOL * vox:
+        raise ValueError(f'--zoom -1 {name}: voxel size {native_str} mm is not isotropic (more than '
+                         f'{100 * AUTO_ZOOM_ISOTROPY_TOL:g} % difference between the dimensions). Reslice the volume '
+                         f'to an isotropic voxel size, or use --zoom 0 (header) or --zoom x.x')
+    zoom = target / vox
     if not lo <= zoom <= hi:
-        print(f'WARNING zoom -1 : voxel size {native_str} mm would need a zoom {zoom:.3f} outside [{lo} {hi}] '
-              f'(model spacing {float(target.mean()):g} mm, usable voxel sizes '
-              f'[{float(target.mean()) / hi:.3g} {float(target.mean()) / lo:.3g}] mm) : header voxel size kept (no zoom)')
-        return None
-    print(f'zoom -1 : voxel size {native_str} mm -> zoom {zoom:.3f} (model spacing {float(target.mean()):g} mm)')
-    return [float(t) for t in target]
+        raise ValueError(f'--zoom -1 {name}: voxel size {native_str} mm would need a zoom {zoom:.3f} outside the '
+                         f'training range [{lo} {hi}] (final tissue model at {target:g} mm : voxel size must be in '
+                         f'[{target / hi:.3g} {target / lo:.3g}] mm). Reslice the volume, or use --zoom 0 (header) '
+                         f'or --zoom x.x')
+    print(f'zoom -1 {name}: voxel size {native_str} mm -> zoom {zoom:.3f} (model spacing {target:g} mm)')
+    return [float(t) for t in target_spacing]
 
 
 def _input_spacing(native_spacing, spacing_zoom=None, auto_zoom_spacing=None):
@@ -147,10 +147,7 @@ def _input_spacing(native_spacing, spacing_zoom=None, auto_zoom_spacing=None):
     zoom -1 (auto_zoom_spacing set) : see _auto_zoom ; zoom > 0 : header spacing * zoom (per axis) ; else header spacing
     """
     if auto_zoom_spacing is not None:
-        spacing = _auto_zoom(native_spacing, auto_zoom_spacing)
-        if spacing is not None:
-            return spacing
-        return [float(s) for s in native_spacing]
+        return _auto_zoom(native_spacing, auto_zoom_spacing)
     zoom = 1.0 if spacing_zoom is None else float(spacing_zoom)
     return [float(s) * zoom for s in native_spacing]
 
@@ -792,7 +789,7 @@ def nn_predict(
              (0.5mm for model 4, 1mm with lowres, 0.75mm for models 2 and 3), applied to all the models :
              the final tissue model sees the image at exactly its spacing (no resampling).
              Only for isotropic voxels (AUTO_ZOOM_ISOTROPY_TOL) and a zoom in AUTO_ZOOM_RANGE,
-             otherwise warning and header spacing kept for this case
+             otherwise ValueError (checked for all the inputs before the prediction)
     do_merge_regions :
         if True (option --regroup_regions), regroup_regions is run at the end of the prediction
         (only for models with sub-regions)
@@ -844,6 +841,15 @@ def nn_predict(
     if zoom < 0:
         predictor.auto_zoom_spacing = _get_model_spacing(tissue_model)
         print(f'zoom -1 : auto zoom to the spacing of the final tissue model {predictor.auto_zoom_spacing}')
+        # check all the inputs before predicting anything (header read only)
+        errors = []
+        for f in input_files:
+            try:
+                _auto_zoom(tio.ScalarImage(f).spacing, predictor.auto_zoom_spacing, os.path.basename(f) + ' ')
+            except ValueError as e:
+                errors.append(str(e))
+        if errors:
+            raise ValueError('\n'.join(errors))
     if save_highres:
         predictor.highres_spacing = _get_model_spacing(tissue_model)
         predictor.highres_prefix = _highres_prefix(predictor.highres_spacing)

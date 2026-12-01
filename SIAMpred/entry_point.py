@@ -73,7 +73,7 @@ def main():
                              "ex: 1.3 enlarges the head by 30%% (small baby heads), 0.8 shrinks it. "
                              "-1 : automatic zoom = resolution of the final tissue model (0.5mm model 4, 1mm with --lowres, "
                              "0.75mm models 2 3) / real voxel size, so that this model sees the image without resampling "
-                             "(isotropic voxels only, with a zoom in [0.7 1.3], otherwise warning and header voxel size kept). "
+                             "(isotropic voxels only, with a zoom in [0.7 1.3], otherwise error before any prediction). "
                              "The models were trained with a scaling factor in [0.7 1.3]. "
                              "The result is converted back to the original resolution and orientation")
     parser.add_argument('-nbworker', default=4, type=int, required=False,
