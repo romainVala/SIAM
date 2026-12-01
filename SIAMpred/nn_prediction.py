@@ -583,8 +583,11 @@ class _IOFiles:
     out_prefix: str
 
 
-def _resolve_output_dir(input_file_or_folder, output_option, out_prefix):
-    """Output folder and output prefix from the -o option.
+LOWRES_SUFFIX = '_res1mm_'  # added to the output prefix with --lowres : no file shared with the default prediction
+
+
+def _resolve_output_dir(input_file_or_folder, output_option, out_prefix, suffix=''):
+    """Output folder and output prefix from the -o option (+ suffix, ex '_res1mm_' for --lowres).
 
     - None             : <input folder>/<out_prefix>
     - relative string  : appended to the prefix -> <input folder>/<out_prefix><output_option>
@@ -594,16 +597,18 @@ def _resolve_output_dir(input_file_or_folder, output_option, out_prefix):
     if output_option:
         output_option = os.path.expanduser(output_option)
         if os.path.isabs(output_option):
-            return os.path.normpath(output_option), out_prefix
+            return os.path.normpath(output_option), out_prefix + suffix
         out_prefix += output_option
+    out_prefix += suffix
     if os.path.isdir(input_file_or_folder):
         input_dir = input_file_or_folder
     else:
         input_dir = get_parent_path(input_file_or_folder)[0]
-    return join(input_dir, out_prefix), out_prefix
+    folder = out_prefix.rstrip('_') if suffix else out_prefix  # siamV04_res1mm (folder) / siamV04_res1mm_ (prefix)
+    return join(input_dir, folder), out_prefix
 
 
-def _resolve_input_output(input_file_or_folder, output_file_or_folder, out_prefix):
+def _resolve_input_output(input_file_or_folder, output_file_or_folder, out_prefix, suffix=''):
     """Return an _IOFiles, or None if no input file is found."""
     if not input_file_or_folder.startswith('/'):
         input_file_or_folder = join(os.path.curdir, input_file_or_folder)
@@ -615,7 +620,8 @@ def _resolve_input_output(input_file_or_folder, output_file_or_folder, out_prefi
                        if not os.path.basename(f).startswith(excluded_prefix)]
     else:
         input_files = [input_file_or_folder]
-    output_file_or_folder, out_prefix = _resolve_output_dir(input_file_or_folder, output_file_or_folder, out_prefix)
+    output_file_or_folder, out_prefix = _resolve_output_dir(input_file_or_folder, output_file_or_folder, out_prefix,
+                                                            suffix)
 
     if len(input_files) == 0:
         return None
@@ -813,7 +819,7 @@ def nn_predict(
     """
     regions : list of region names (ex ['CSF', 'GM_allen', 'WM']), 'all' : all regions, [] : no region
     lowres  : (model 4) no second cascade stage : the low res (1mm) tissue model, then the regions (if any)
-              from this 1mm tissue segmentation. Same output names as the complete prediction
+              from this 1mm tissue segmentation. '_res1mm_' is added to the output prefix
     nb_fold : only the first nb_fold folds of each model (0 : all), only those are downloaded
     zoom :
         0  : spacing from the nifti header
@@ -863,7 +869,8 @@ def nn_predict(
         tissue_model = first_model
 
     # ---- inputs / outputs
-    io_files = _resolve_input_output(input_file_or_folder, output_file_or_folder, out_prefix)
+    io_files = _resolve_input_output(input_file_or_folder, output_file_or_folder, out_prefix,
+                                     LOWRES_SUFFIX if lowres else "")
     if io_files is None:
         print(f"no file found in {input_file_or_folder} ... so nothing done ....")
         return
@@ -948,6 +955,10 @@ def nn_predict(
                                 num_processes_preprocessing, num_processes_segmentation_export,out_prefix)
 
     # ---- post-processing
+    if lowres:  # the 1mm tissue is predicted directly in the output folder : nnUNet leaves its args json there
+        fargs = join(os.path.dirname(output_files[0]), 'predict_from_raw_data_args.json')
+        if os.path.isfile(fargs):
+            os.remove(fargs)
     if save_proba:
         _convert_proba_to_nifti(output_files)
 
@@ -992,7 +1003,8 @@ def regroup_regions(
 
     model_type = _get_model_type(folder_with_parameter_files)
     print(f" model {num_model} type: {model_type})")
-    pred_dir, out_prefix = _resolve_output_dir(input_file_or_folder, output_file_or_folder, out_prefix)
+    pred_dir, out_prefix = _resolve_output_dir(input_file_or_folder, output_file_or_folder, out_prefix,
+                                               LOWRES_SUFFIX if lowres else '')
 
     # regex anchored with ^ : high res outputs (r05_pred_...) must not be matched
     if os.path.isfile(input_file_or_folder):
