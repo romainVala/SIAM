@@ -229,19 +229,45 @@ def model_files_to_download(repo_files, model_dir, nb_fold=0):
 
 
 def _fmt_size(nbytes):
-    return f'{nbytes / 1e9:.1f} GB' if nbytes >= 1e8 else f'{nbytes / 1e6:.0f} MB'
+    if nbytes >= 1e8:
+        return f'{nbytes / 1e9:.1f} GB'
+    return f'{nbytes / 1e6:.0f} MB' if nbytes >= 1e6 else f'{max(1, round(nbytes / 1e3))} KB'
 
 
-def download_hf_files(repo_id, files, local_root, models=None):
+def _update_changed_jsons(repo_id, changed, local_root, sizes):
+    """json files (plans, dataset) whose local size differs from the one listed on hugging face : downloaded again.
+    Never fatal (no internet on a compute node ...) : the local file is kept. After a download, the listed size is
+    updated with the real one (the cached listing may be older than the file on hugging face)."""
+    from huggingface_hub import hf_hub_download
+    updated = False
+    for f in changed:
+        try:
+            hf_hub_download(repo_id, f, local_dir=local_root, force_download=True, etag_timeout=5)
+        except Exception as e:
+            print(f'WARNING {f} differs from the hugging face version but can not be downloaded '
+                  f'({type(e).__name__}), the local file is kept')
+            continue
+        print(f'updated from hugging face : {f}')
+        sizes[f] = os.path.getsize(join(local_root, f))
+        updated = True
+    if updated:
+        try:
+            with open(join(local_root, REPO_SIZES_FILE), 'w') as fs:
+                json.dump(sizes, fs)
+        except OSError:
+            pass
+
+
+def download_hf_files(repo_id, files, local_root, models=None, download_changed=True):
     """download (from hugging face) the files missing in local_root
     models : model folders of the prediction (repo paths), for the size summary printed before downloading"""
     sizes = _repo_file_sizes(local_root)
     # small json files (plans, dataset) changed on hugging face after a first download : downloaded again
     changed = [f for f in files if f.endswith('.json') and isfile(join(local_root, f)) and f in sizes
                and os.path.getsize(join(local_root, f)) != sizes[f]]
-    if changed:
-        print(f'{len(changed)} json file(s) changed on hugging face, downloaded again : {changed}')
-    missing = [f for f in files if not isfile(join(local_root, f))] + changed
+    if changed and download_changed:
+        _update_changed_jsons(repo_id, changed, local_root, sizes)
+    missing = [f for f in files if not isfile(join(local_root, f))]
     if len(missing) == 0:
         return
     from huggingface_hub import hf_hub_download
@@ -263,7 +289,7 @@ def download_hf_files(repo_id, files, local_root, models=None):
         print(f'(all the v0.4 models (default + --lowres) are {_fmt_size(full)} : only the models above are '
               f'downloaded. Delete {local_root} if no more used)')
     for f in missing:
-        hf_hub_download(repo_id, f, local_dir=local_root, force_download=f in changed)
+        hf_hub_download(repo_id, f, local_dir=local_root)
 
 
 def _region_pool(dataset_name):
@@ -327,7 +353,8 @@ def get_v04_model_folders(siam_model_dir, regions='all', nb_fold=0, lowres=False
         # (once per user / model dir : the other folds or the region models downloaded later are not counted)
         first_fold = [f for f in model_files_to_download(repo_files, V04_LOWRES, nb_fold=1) if '/fold_' in f]
         new_user = any(not isfile(join(local_root, f)) for f in first_fold)
-        download_hf_files(HF_REPO_V04, to_download, local_root, models=tissue_models + region_models)
+        download_hf_files(HF_REPO_V04, to_download, local_root, models=tissue_models + region_models,
+                          download_changed=not _hf_offline())
         if new_user:
             fetch_hf_config(HF_REPO_V04, local_root)  # counted as one download by hugging face
 
