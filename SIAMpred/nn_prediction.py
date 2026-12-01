@@ -3,7 +3,7 @@ import sys
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
-import json, re
+import glob, json, re
 
 import shutil
 import torch, numpy as np
@@ -315,9 +315,26 @@ def _model_spacing_before_transpose(plans_manager, configuration_manager):
     return [float(spacing[i]) for i in plans_manager.transpose_backward]
 
 
+def _checkpoint_configuration(model_folder):
+    """nnUNet configuration the model was trained with (what nnUNet uses at inference), read in the header of
+    a .safetensors checkpoint (no weight loaded). None if not found (.pth checkpoint ...)"""
+    import struct
+    for fck in sorted(glob.glob(join(model_folder, 'fold_*', 'checkpoint_final.safetensors'))):
+        try:
+            with open(fck, 'rb') as f:
+                header = json.loads(f.read(struct.unpack('<Q', f.read(8))[0]))
+            conf = header.get('__metadata__', {}).get('configuration')
+            return json.loads(conf) if conf and conf.startswith('"') else conf
+        except Exception:
+            continue
+    return None
+
+
 def _get_model_spacing(model_folder):
-    """Target spacing of a model folder (Trainer__Plans__configuration), without initializing the network."""
-    configuration = os.path.basename(os.path.normpath(model_folder)).split('__')[-1]
+    """Target spacing of a model folder, without initializing the network : configuration of the checkpoint
+    (as nnUNet), or else the one of the folder name (Trainer__Plans__configuration)."""
+    configuration = _checkpoint_configuration(model_folder) or \
+        os.path.basename(os.path.normpath(model_folder)).split('__')[-1]
     pm = PlansManager(join(model_folder, 'plans.json'))
     available = list(pm.plans['configurations'].keys())
     if configuration not in available:
