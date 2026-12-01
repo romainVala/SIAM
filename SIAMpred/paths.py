@@ -221,35 +221,31 @@ def download_hf_files(repo_id, files, local_root):
 def get_v04_model_folders(siam_model_dir, regions='all', nb_fold=0, lowres=False, download=True):
     """
     regions : list of region names ('all' : all regions, [] : no region)
-    lowres  : only the low res (1mm) tissue model, no region
+    lowres  : no second (0.5mm) cascade stage : the low res (1mm) tissue model only, the regions
+              (if any) are predicted from this 1mm tissue segmentation
     nb_fold : only the first nb_fold folds of each model (0 : all)
     Only the needed files are downloaded.
     """
     local_root = os.path.join(siam_model_dir, V04_DIR)
     repo_files = list_hf_repo_files(HF_REPO_V04, local_root, download=download)
 
-    if lowres:
-        if regions != 'all' and len(regions) > 0:
-            print(f'WARNING --lowres : tissue only, the regions {regions} are ignored')
-        tissue_models, region_models = [V04_LOWRES], []
+    tissue_models = [V04_LOWRES] if lowres else [V04_LOWRES, V04_FULLRES]
+    # region models : regions/<Dataset>/<trainer>/
+    region_ds = sorted({f.split('/')[1] for f in repo_files
+                        if f.startswith('regions/') and f.split('/')[2:3] == [V04_REGION_TRAINER]})
+    available = region_names(region_ds)
+    if regions == 'all':
+        selected = region_ds
     else:
-        tissue_models = [V04_LOWRES, V04_FULLRES]
-        # region models : regions/<Dataset>/<trainer>/
-        region_ds = sorted({f.split('/')[1] for f in repo_files
-                            if f.startswith('regions/') and f.split('/')[2:3] == [V04_REGION_TRAINER]})
-        available = region_names(region_ds)
-        if regions == 'all':
-            selected = region_ds
-        else:
-            lower = {k.lower(): v for k, v in available.items()}
-            lower.update({a.lower(): available[t] for a, t in REGION_ALIASES.items() if t in available})
-            unknown = [r for r in regions if r.lower() not in lower]
-            if len(unknown) > 0:
-                shown = {t: a for a, t in REGION_ALIASES.items()}  # GM_vascular shown as GM_AssN
-                raise ValueError(f'Unknown region(s) {unknown}. Available regions are : '
-                                 f'{",".join(shown.get(k, k) for k in available)}')
-            selected = list(dict.fromkeys(lower[r.lower()] for r in regions))  # no duplicates
-        region_models = [f'regions/{ds}/{V04_REGION_TRAINER}' for ds in selected]
+        lower = {k.lower(): v for k, v in available.items()}
+        lower.update({a.lower(): available[t] for a, t in REGION_ALIASES.items() if t in available})
+        unknown = [r for r in regions if r.lower() not in lower]
+        if len(unknown) > 0:
+            shown = {t: a for a, t in REGION_ALIASES.items()}  # GM_vascular shown as GM_AssN
+            raise ValueError(f'Unknown region(s) {unknown}. Available regions are : '
+                             f'{",".join(shown.get(k, k) for k in available)}')
+        selected = list(dict.fromkeys(lower[r.lower()] for r in regions))  # no duplicates
+    region_models = [f'regions/{ds}/{V04_REGION_TRAINER}' for ds in selected]
 
     if download:
         to_download = []
@@ -268,15 +264,16 @@ def get_v04_model_folders(siam_model_dir, regions='all', nb_fold=0, lowres=False
 
     tissue = [os.path.join(local_root, m) for m in tissue_models]
     tissue = tissue[0] if lowres else tissue
-    if lowres or (regions != 'all' and len(region_models) == 0):
+    if len(region_models) == 0:
         return tissue  # 'simple' (low res) or 'cascade' (no region)
+    # 'subregion' (low res tissue + regions) or 'cascade_subregion'
     return [tissue, [os.path.join(local_root, m) for m in region_models]]
 
 
 def get_model_path_and_fold(num_model: int, regions='all', nb_fold=0, lowres=False, download=True):
     """
     regions : list of region names ('all' : all regions, [] : no region)
-    lowres  : (model 4 only) only the low res tissue model
+    lowres  : (model 4 only) no second cascade stage : low res (1mm) tissue model (+ regions)
     download: if False, nothing is downloaded (used by regroup_regions)
     """
     siam_model_dir = get_siam_model_dir()

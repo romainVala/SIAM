@@ -56,9 +56,11 @@ def main():
                                                '(note the Lesion region, to add Lesion detection)'
                         ,default='all', type=str, required=False)
     parser.add_argument('--lowres', action='store_true', required=False,
-                        help="model 4 only : only the low resolution (1mm) tissue prediction, no region "
-                             "(only the low res model is downloaded). Same output names as the complete prediction. "
-                             "With -n 1 this is a very light version (ex: for a brain mask)")
+                        help="model 4 only : skip the second (0.5mm) cascade stage : the tissue is predicted "
+                             "at 1mm by the low res model only, and the region models (-r, default all) use this 1mm "
+                             "tissue segmentation (region models at 0.5mm still run at 0.5mm). Faster, same output names "
+                             "as the complete prediction. --lowres -r none : tissue only, "
+                             "with -n 1 this is a very light version (ex: for a brain mask)")
 
     parser.add_argument('--save_proba', action='store_true', required=False,
                         help="add this flag, to also save 4D model output (probabilities per class) ")
