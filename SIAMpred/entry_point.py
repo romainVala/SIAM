@@ -83,6 +83,8 @@ def main():
                         help="also save the segmentation at the resolution of the final tissue model, without interpolation back to the input grid (prefix r05_ for model 4, r075_ for 0.75mm models)")
 
     args = parser.parse_args()
+    if args.zoom < 0 and args.zoom != -1:
+        parser.error(f'--zoom {args.zoom:g} : must be 0 (header voxel size), > 0 (header voxel size * zoom) or -1')
 
     device_arg = args.device
     if device_arg == 'cuda':
