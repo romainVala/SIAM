@@ -309,10 +309,13 @@ def download_hf_files(repo_id, files, local_root, models=None, download_changed=
             raise RuntimeError(
                 f'\n\nCannot reach hugging face to download the model files ({type(e).__name__}: {e}).\n'
                 f'{len(missing) - k} file(s) still missing in {local_root}, ex: {f}\n'
-                f'No network access from this machine ? Possible solutions :\n'
-                f'  - set the proxy (HTTPS_PROXY environment variable, or "module load proxy" on a cluster)\n'
-                f'  - download the weights from a machine with internet into the same model folder, with the same '
-                f'options : python SIAMpred/download_model_weights.py -m 4 ...\n') from e
+                + NO_NETWORK_HELP) from e
+
+
+NO_NETWORK_HELP = ('No network access from this machine ? Possible solutions :\n'
+                   '  - set the proxy (HTTPS_PROXY environment variable, or "module load proxy" on a cluster)\n'
+                   '  - download the weights from a machine with internet into the same model folder, with the same '
+                   'options : python SIAMpred/download_model_weights.py -m 4 ...\n')
 
 
 def _region_pool(dataset_name):
@@ -344,6 +347,9 @@ def get_v04_model_folders(siam_model_dir, regions='all', nb_fold=0, lowres=False
     """
     local_root = os.path.join(siam_model_dir, V04_DIR)
     repo_files = list_hf_repo_files(HF_REPO_V04, local_root, download=download)
+    if download and not any('/fold_' in f for f in repo_files):  # no cached listing, no local model, no network
+        raise RuntimeError(f'\n\nNo model in {local_root}, and the list of the model files can not be read from '
+                           f'hugging face ({HF_REPO_V04}).\n' + NO_NETWORK_HELP)
 
     tissue_models = [V04_LOWRES] if lowres else [V04_LOWRES, V04_FULLRES]
     # region models : regions/<Dataset>/<trainer>/
