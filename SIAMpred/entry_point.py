@@ -56,8 +56,10 @@ def main():
     parser.add_argument('--lowres', action='store_true', required=False,
                         help="model 4 only : skip the second (0.5mm) cascade stage : the tissue is predicted "
                              "at 1mm by the low res model only, and the region models (-r, default all) use this 1mm "
-                             "tissue segmentation (region models at 0.5mm still run at 0.5mm). Faster, same output names "
-                             "as the complete prediction. --lowres -r none : tissue only, "
+                             "tissue segmentation, with the 1mm version of the region models when it exists (CSF, Head, deep_nuclei ; "
+                             "Lesion still runs at 0.5mm). Faster. '_res1mm_' is added to the output prefix "
+                             "(ex: siamV04_res1mm_*, or with -o test : siamV04test_res1mm_*), so that the default and "
+                             "the --lowres predictions never share a file. --lowres -r none : tissue only, "
                              "with -n 1 this is a very light version (ex: for a brain mask)")
 
     parser.add_argument('--save_proba', action='store_true', required=False,
@@ -66,6 +68,8 @@ def main():
                         help="add this flag to regroup the tissue and sub-region predictions into one label map "
                              "(All_lab_*) at the end of the prediction (already existing predictions are "
                              "not recomputed, so it can be rerun with the same -i -o -m options to only regroup). "
+                             "Only the regions of the -r option of this command are regrouped : all the wanted "
+                             "regions must be given with -r (ex: -r CSF then -r WM --regroup_regions only regroups WM). "
                              "Tissues without sub-region prediction are set to the first final label of their region : "
                              "CSF 1, WM 3, Cereb 5, Head 11, GM 39, Thal 239, deep_nuclei 273, Skull 329, Lesion 353")
 

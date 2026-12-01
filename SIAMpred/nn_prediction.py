@@ -3,7 +3,7 @@ import sys
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
-import json, re
+import glob, json, re
 
 import shutil
 import torch, numpy as np
@@ -315,9 +315,26 @@ def _model_spacing_before_transpose(plans_manager, configuration_manager):
     return [float(spacing[i]) for i in plans_manager.transpose_backward]
 
 
+def _checkpoint_configuration(model_folder):
+    """nnUNet configuration the model was trained with (what nnUNet uses at inference), read in the header of
+    a .safetensors checkpoint (no weight loaded). None if not found (.pth checkpoint ...)"""
+    import struct
+    for fck in sorted(glob.glob(join(model_folder, 'fold_*', 'checkpoint_final.safetensors'))):
+        try:
+            with open(fck, 'rb') as f:
+                header = json.loads(f.read(struct.unpack('<Q', f.read(8))[0]))
+            conf = header.get('__metadata__', {}).get('configuration')
+            return json.loads(conf) if conf and conf.startswith('"') else conf
+        except Exception:
+            continue
+    return None
+
+
 def _get_model_spacing(model_folder):
-    """Target spacing of a model folder (Trainer__Plans__configuration), without initializing the network."""
-    configuration = os.path.basename(os.path.normpath(model_folder)).split('__')[-1]
+    """Target spacing of a model folder, without initializing the network : configuration of the checkpoint
+    (as nnUNet), or else the one of the folder name (Trainer__Plans__configuration)."""
+    configuration = _checkpoint_configuration(model_folder) or \
+        os.path.basename(os.path.normpath(model_folder)).split('__')[-1]
     pm = PlansManager(join(model_folder, 'plans.json'))
     available = list(pm.plans['configurations'].keys())
     if configuration not in available:
@@ -566,8 +583,11 @@ class _IOFiles:
     out_prefix: str
 
 
-def _resolve_output_dir(input_file_or_folder, output_option, out_prefix):
-    """Output folder and output prefix from the -o option.
+LOWRES_SUFFIX = '_res1mm_'  # added to the output prefix with --lowres : no file shared with the default prediction
+
+
+def _resolve_output_dir(input_file_or_folder, output_option, out_prefix, suffix=''):
+    """Output folder and output prefix from the -o option (+ suffix, ex '_res1mm_' for --lowres).
 
     - None             : <input folder>/<out_prefix>
     - relative string  : appended to the prefix -> <input folder>/<out_prefix><output_option>
@@ -577,16 +597,18 @@ def _resolve_output_dir(input_file_or_folder, output_option, out_prefix):
     if output_option:
         output_option = os.path.expanduser(output_option)
         if os.path.isabs(output_option):
-            return os.path.normpath(output_option), out_prefix
+            return os.path.normpath(output_option), out_prefix + suffix
         out_prefix += output_option
+    out_prefix += suffix
     if os.path.isdir(input_file_or_folder):
         input_dir = input_file_or_folder
     else:
         input_dir = get_parent_path(input_file_or_folder)[0]
-    return join(input_dir, out_prefix), out_prefix
+    folder = out_prefix.rstrip('_') if suffix else out_prefix  # siamV04_res1mm (folder) / siamV04_res1mm_ (prefix)
+    return join(input_dir, folder), out_prefix
 
 
-def _resolve_input_output(input_file_or_folder, output_file_or_folder, out_prefix):
+def _resolve_input_output(input_file_or_folder, output_file_or_folder, out_prefix, suffix=''):
     """Return an _IOFiles, or None if no input file is found."""
     if not input_file_or_folder.startswith('/'):
         input_file_or_folder = join(os.path.curdir, input_file_or_folder)
@@ -598,7 +620,8 @@ def _resolve_input_output(input_file_or_folder, output_file_or_folder, out_prefi
                        if not os.path.basename(f).startswith(excluded_prefix)]
     else:
         input_files = [input_file_or_folder]
-    output_file_or_folder, out_prefix = _resolve_output_dir(input_file_or_folder, output_file_or_folder, out_prefix)
+    output_file_or_folder, out_prefix = _resolve_output_dir(input_file_or_folder, output_file_or_folder, out_prefix,
+                                                            suffix)
 
     if len(input_files) == 0:
         return None
@@ -796,7 +819,7 @@ def nn_predict(
     """
     regions : list of region names (ex ['CSF', 'GM_allen', 'WM']), 'all' : all regions, [] : no region
     lowres  : (model 4) no second cascade stage : the low res (1mm) tissue model, then the regions (if any)
-              from this 1mm tissue segmentation. Same output names as the complete prediction
+              from this 1mm tissue segmentation. '_res1mm_' is added to the output prefix
     nb_fold : only the first nb_fold folds of each model (0 : all), only those are downloaded
     zoom :
         0  : spacing from the nifti header
@@ -846,7 +869,8 @@ def nn_predict(
         tissue_model = first_model
 
     # ---- inputs / outputs
-    io_files = _resolve_input_output(input_file_or_folder, output_file_or_folder, out_prefix)
+    io_files = _resolve_input_output(input_file_or_folder, output_file_or_folder, out_prefix,
+                                     LOWRES_SUFFIX if lowres else "")
     if io_files is None:
         print(f"no file found in {input_file_or_folder} ... so nothing done ....")
         return
@@ -931,11 +955,15 @@ def nn_predict(
                                 num_processes_preprocessing, num_processes_segmentation_export,out_prefix)
 
     # ---- post-processing
+    if lowres:  # the 1mm tissue is predicted directly in the output folder : nnUNet leaves its args json there
+        fargs = join(os.path.dirname(output_files[0]), 'predict_from_raw_data_args.json')
+        if os.path.isfile(fargs):
+            os.remove(fargs)
     if save_proba:
         _convert_proba_to_nifti(output_files)
 
     if do_merge_regions:
-        regroup_regions(input_file_or_folder, output_file_or_folder, num_model, regions=regions)
+        regroup_regions(input_file_or_folder, output_file_or_folder, num_model, regions=regions, lowres=lowres)
 
     if io_files.input_is_file:  # otherwise keep the json files in the output folder
         _cleanup_json_files(output_files, out_prefix)
@@ -959,8 +987,10 @@ def regroup_regions(
         output_file_or_folder: str,
         num_model: int = 1,
         regions='all',
+        lowres: bool = False,
 ):
     """
+    lowres : (model 4) the region models of --lowres (1mm version of a region when available)
     Merge the tissue prediction and the sub-region predictions into one label map
     (All_lab_*, labels of vascular_All_label_remaps.csv), plus the lobe maps.
     Tissues without sub-region prediction (region not selected with --region, or not predicted) keep
@@ -969,11 +999,12 @@ def regroup_regions(
     """
     # download=False : only the output prefix and the model type are needed
     folder_with_parameter_files, existing_fold, out_prefix = get_model_path_and_fold(num_model, regions,
-                                                                                     download=False)
+                                                                                     lowres=lowres, download=False)
 
     model_type = _get_model_type(folder_with_parameter_files)
     print(f" model {num_model} type: {model_type})")
-    pred_dir, out_prefix = _resolve_output_dir(input_file_or_folder, output_file_or_folder, out_prefix)
+    pred_dir, out_prefix = _resolve_output_dir(input_file_or_folder, output_file_or_folder, out_prefix,
+                                               LOWRES_SUFFIX if lowres else '')
 
     # regex anchored with ^ : high res outputs (r05_pred_...) must not be matched
     if os.path.isfile(input_file_or_folder):
@@ -982,11 +1013,24 @@ def regroup_regions(
     else:
         pred_regex = f'^{out_prefix}.*nii'
 
-    fpreds = gfile(pred_dir, pred_regex)
+    def _our_preds(folder):
+        # same output folder (absolute -o) : the --lowres outputs (<prefix>_res1mm_*) are not ours
+        fp = gfile(folder, pred_regex)
+        return fp if lowres else [f for f in fp if not os.path.basename(f).startswith(out_prefix + LOWRES_SUFFIX)]
+
+    fpreds = _our_preds(pred_dir)
 
     dreg = gdir(pred_dir, '^pred_reg')
+    if model_type in ('subregion', 'cascade_subregion'):
+        # only the outputs of the region models of this prediction : a region can exist at 2 resolutions
+        # (ex pred_reg_CSF_vascular_P2 default, pred_reg_CSF_vascular_P4 --lowres) in the same output folder
+        expected = set(_get_region_names(folder_with_parameter_files[1])[1])
+        ignored = [d for d in dreg if os.path.basename(d) not in expected]
+        if ignored:
+            print(f'ignoring region outputs of other models : {[os.path.basename(d) for d in ignored]}')
+        dreg = [d for d in dreg if os.path.basename(d) in expected]
     for region_dir in dreg:
-        if not (len(gfile(region_dir, pred_regex)) == len(fpreds)):
+        if not (len(_our_preds(region_dir)) == len(fpreds)):
             raise FileNotFoundError(f"missing prediction in {region_dir}")
 
     print(f'found  {len(fpreds)} predictions and {len(dreg)} region (all predicted)')

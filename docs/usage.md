@@ -54,16 +54,20 @@ options:
                         for the tissue only. An unknown name prints the list of the available regions (note the Lesion
                         region, to add Lesion detection)
   --lowres              model 4 only : skip the second (0.5mm) cascade stage : the tissue is predicted at 1mm by the
-                        low res model only, and the region models (-r, default all) use this 1mm tissue segmentation
-                        (region models at 0.5mm still run at 0.5mm). Faster, same output names as the complete
-                        prediction. --lowres -r none : tissue only, with -n 1 this is a very light version (ex: for a
-                        brain mask)
+                        low res model only, and the region models (-r, default all) use this 1mm tissue segmentation,
+                        with the 1mm version of the region models when it exists (CSF, Head, deep_nuclei ; Lesion
+                        still runs at 0.5mm). Faster. '_res1mm_' is added to the output prefix (ex: siamV04_res1mm_*,
+                        or with -o test : siamV04test_res1mm_*), so that the default and the --lowres predictions
+                        never share a file. --lowres -r none : tissue only, with -n 1 this is a very light version
+                        (ex: for a brain mask)
   --save_proba          add this flag, to also save 4D model output (probabilities per class)
   --regroup_regions     add this flag to regroup the tissue and sub-region predictions into one label map (All_lab_*)
                         at the end of the prediction (already existing predictions are not recomputed, so it can be
-                        rerun with the same -i -o -m options to only regroup). Tissues without sub-region prediction
-                        are set to the first final label of their region : CSF 1, WM 3, Cereb 5, Head 11, GM 39, Thal
-                        239, deep_nuclei 273, Skull 329, Lesion 353
+                        rerun with the same -i -o -m options to only regroup). Only the regions of the -r option of
+                        this command are regrouped : all the wanted regions must be given with -r (ex: -r CSF then -r
+                        WM --regroup_regions only regroups WM). Tissues without sub-region prediction are set to the
+                        first final label of their region : CSF 1, WM 3, Cereb 5, Head 11, GM 39, Thal 239,
+                        deep_nuclei 273, Skull 329, Lesion 353
   --zoom ZOOM           float, default 0 : the voxel size is read from the nifti header. x.x > 0 : the voxel size is
                         the header voxel size * x.x, per axis (!!without reslicing!!), ex: 1.3 enlarges the head by
                         30% (small baby heads), 0.8 shrinks it. -1 : automatic zoom = resolution of the final tissue
@@ -91,13 +95,16 @@ files (one per model and per fold): only the models needed by your command are d
 siam-pred -i INPUT -m 4                      # tissue (cascade 0.5mm) + all the region models
 siam-pred -i INPUT -m 4 -r CSF,GM_allen,WM   # tissue + only these 3 region models
 siam-pred -i INPUT -m 4 -r none              # tissue only
-siam-pred -i INPUT -m 4 --lowres             # no 0.5mm cascade stage : tissue at 1mm + all the region models, same output names
+siam-pred -i INPUT -m 4 --lowres             # no 0.5mm cascade stage : tissue at 1mm + all the region models, outputs siamV04_res1mm_*
 siam-pred -i INPUT -m 4 --lowres -r none     # tissue only, at 1mm (only the low res model)
 siam-pred -i INPUT -m 4 --lowres -r none -n 1  # very light version : first fold of the low res model only (ex: brain mask)
 ```
 - `--lowres` : skips the second (0.5 mm) cascade stage. The tissue comes from the 1 mm model only and the region
-  masks are taken from this 1 mm tissue. The region models keep their own resolution (CSF, Head, deep_nuclei and Lesion
-  are 0.5 mm models, the others 1 mm). Mostly useful for inputs at ~1 mm (~35 % faster on a 1 mm input, see PR #32).
+  masks are taken from this 1 mm tissue. CSF, Head and deep_nuclei use their 1 mm region model (`*_P4`) instead of the
+  0.5 mm one (`*_P2`) ; Lesion has only a 0.5 mm model for now. Mostly useful for inputs at ~1 mm.
+  The 1 mm region models are separate weights : using both the default and the `--lowres` prediction downloads both versions.
+  `_res1mm_` is added to the output prefix (folder `siamV04_res1mm`, files `siamV04_res1mm_*` ; with `-o test` :
+  `siamV04test_res1mm_*`), so a default and a `--lowres` prediction of the same input never share (or reuse) a file.
 - `-r` : comma separated list of region names: CSF, GM_AssN (GM sub-regions from AssemblyNet), GM_allen, WM, Cereb, deep_nuclei, Thal, Head, Skull, Lesion
   (an unknown name prints the list of available regions)
 - `-n N` : only the first N folds of each model are used (and downloaded)
@@ -105,12 +112,17 @@ siam-pred -i INPUT -m 4 --lowres -r none -n 1  # very light version : first fold
   at the end of the prediction. The labels are fixed, whatever the `-r` selection: a tissue without sub-region prediction
   gets the first final label of its region (CSF 1, WM 3, Cereb 5, Head 11, GM 39, Thal 239, deep_nuclei 273, Skull 329, Lesion 353).
   Since existing predictions are not recomputed, you can rerun the same command with `--regroup_regions` to only do the regrouping.
+  **All the wanted regions must be given with `-r`** (default: all): only the regions of the current command are regrouped,
+  even if other region predictions exist in the output folder. Ex: `-r CSF`, then `-r WM --regroup_regions` only regroups WM
+  (CSF keeps its tissue label 1) ; use `-r CSF,WM --regroup_regions` instead (CSF is not recomputed).
 
 ## Model weights
 
 The model weights are not part of the package: they are downloaded the first time a model is used, into
 `~/siam_params` (or into the folder given by the environment variable `SIAM_MODEL_DIR`).
-Size: ~5 GB for the default model, up to ~20 GB for `-m 4` (all regions and folds), less with `-r`, `-n` or `--lowres`.
+Size: ~5 GB for the default model ; `-m 4` (all regions and folds) : ~15 GB default, ~15 GB `--lowres`, ~20 GB for both
+(the low res tissue model and the 1 mm region models are shared), less with `-r` or `-n`.
+The size to download is printed before the download starts.
 
 - For a shared install (multiple users), set `SIAM_MODEL_DIR` to a common folder and download the weights in advance with
   `python SIAMpred/download_model_weights.py` (same `-m`, `-r`, `-n`, `--lowres` options as `siam-pred`, ex:
