@@ -71,8 +71,9 @@ def main():
                         help="float, default 0 : the voxel size is read from the nifti header. "
                              "x.x > 0 : the voxel size is the header voxel size * x.x, per axis (!!without reslicing!!), "
                              "ex: 1.3 enlarges the head by 30%% (small baby heads), 0.8 shrinks it. "
-                             "-1 (model 4 only) : header voxel size kept for the low res (1mm) models, set to 0.5mm for "
-                             "the high res models to avoid the resampling. "
+                             "-1 : automatic zoom = resolution of the final tissue model (0.5mm model 4, 1mm with --lowres, "
+                             "0.75mm models 2 3) / real voxel size, so that this model sees the image without resampling "
+                             "(isotropic voxels only, with a zoom in [0.7 1.3], otherwise warning and header voxel size kept). "
                              "The models were trained with a scaling factor in [0.7 1.3]. "
                              "The result is converted back to the original resolution and orientation")
     parser.add_argument('-nbworker', default=4, type=int, required=False,
