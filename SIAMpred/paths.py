@@ -136,6 +136,26 @@ def region_names(dataset_names):
     return out
 
 
+def _pool_version(dataset_name):
+    """'Dataset7823_reg_CSF_vascular_P2' -> 2 (pooling version : P2 = 0.5mm, P4 = 1mm), None if no suffix"""
+    m = re.search(r'_P(\d+)$', dataset_name)
+    return int(m.group(1)) if m else None
+
+
+def select_region_versions(dataset_names, lowres=False):
+    """One dataset per region when a region exists in several versions (ex CSF_vascular_P2 at 0.5mm and
+    CSF_vascular_P4 at 1mm) : the finest one (lowest P) for the default prediction, the coarsest one (highest P)
+    with --lowres. Regions with a single version are kept as they are."""
+    groups = {}
+    for d in dataset_names:
+        groups.setdefault(region_name_from_dataset(d), []).append(d)
+    out = []
+    for versions in groups.values():
+        versions = sorted(versions, key=lambda d: (_pool_version(d) or 0, d))
+        out.append(versions[-1] if lowres else versions[0])
+    return sorted(out)
+
+
 def _list_local_files(local_root):
     files = []
     for dp, dns, fns in os.walk(local_root):
@@ -233,6 +253,7 @@ def get_v04_model_folders(siam_model_dir, regions='all', nb_fold=0, lowres=False
     # region models : regions/<Dataset>/<trainer>/
     region_ds = sorted({f.split('/')[1] for f in repo_files
                         if f.startswith('regions/') and f.split('/')[2:3] == [V04_REGION_TRAINER]})
+    region_ds = select_region_versions(region_ds, lowres=lowres)
     available = region_names(region_ds)
     if regions == 'all':
         selected = region_ds
