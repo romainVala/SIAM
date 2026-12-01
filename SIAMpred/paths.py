@@ -235,11 +235,16 @@ def _fmt_size(nbytes):
 def download_hf_files(repo_id, files, local_root, models=None):
     """download (from hugging face) the files missing in local_root
     models : model folders of the prediction (repo paths), for the size summary printed before downloading"""
-    missing = [f for f in files if not isfile(join(local_root, f))]
+    sizes = _repo_file_sizes(local_root)
+    # small json files (plans, dataset) changed on hugging face after a first download : downloaded again
+    changed = [f for f in files if f.endswith('.json') and isfile(join(local_root, f)) and f in sizes
+               and os.path.getsize(join(local_root, f)) != sizes[f]]
+    if changed:
+        print(f'{len(changed)} json file(s) changed on hugging face, downloaded again : {changed}')
+    missing = [f for f in files if not isfile(join(local_root, f))] + changed
     if len(missing) == 0:
         return
     from huggingface_hub import hf_hub_download
-    sizes = _repo_file_sizes(local_root)
     known = all(f in sizes for f in missing)
     total = sum(sizes.get(f, 0) for f in missing)
     print(f'Downloading {len(missing)} model files from hugging face ({repo_id}) into {local_root}'
@@ -258,7 +263,7 @@ def download_hf_files(repo_id, files, local_root, models=None):
         print(f'(all the v0.4 models (default + --lowres) are {_fmt_size(full)} : only the models above are '
               f'downloaded. Delete {local_root} if no more used)')
     for f in missing:
-        hf_hub_download(repo_id, f, local_dir=local_root)
+        hf_hub_download(repo_id, f, local_dir=local_root, force_download=f in changed)
 
 
 def _region_pool(dataset_name):
