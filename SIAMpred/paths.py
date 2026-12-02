@@ -67,9 +67,6 @@ def get_siam_model_dir():
             print(f'Selecting model dir from env variable SIAM_MODEL_DIR ')
         else:
             raise ValueError(f'Error the environement variable SIAM_MODEL_DIR point to a no existing dir: {model_dir}')
-    elif 'nnUNet_results' in os.environ: #just an other (natural option to quickly test fresh trained model)
-        print(f'Selecting model dir from env variable nnUNet_results ')
-        model_dir = os.environ.get('nnUNet_results')
 
     else:
         model_dir = os.path.join(os.path.expanduser('~'), 'siam_params')
