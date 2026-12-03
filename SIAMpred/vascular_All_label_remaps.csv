@@ -56,8 +56,8 @@ label,Name,label_RL,label_RL_Name,tissueSynth,tissueSynth_Name,tissueRegDil,tiss
 54,L_cuneus,27,cuneus,12,GM,5,GM,1,GM,GM,5,GM,2,Left,8,L_occipital,1,Brain_TIV,4,Brain_Left,L_GM,9,L_GM
 55,R_entorhinal_area,28,entorhinal_area,12,GM,5,GM,1,GM,GM,5,GM,1,Right,9,R_limbic,1,Brain_TIV,3,Brain_Right,R_GM,8,R_GM
 56,L_entorhinal_area,28,entorhinal_area,12,GM,5,GM,1,GM,GM,5,GM,2,Left,10,L_limbic,1,Brain_TIV,4,Brain_Left,L_GM,9,L_GM
-57,R_frontal_operculum,29,frontal_operculum,12,GM,5,GM,1,GM,GM,5,GM,1,Right,11,R_insular,1,Brain_TIV,3,Brain_Right,R_GM,8,R_GM
-58,L_frontal_operculum,29,frontal_operculum,12,GM,5,GM,1,GM,GM,5,GM,2,Left,12,L_insular,1,Brain_TIV,4,Brain_Left,L_GM,9,L_GM
+57,R_frontal_operculum,29,frontal_operculum,12,GM,5,GM,1,GM,GM,5,GM,1,Right,1,R_frontal,1,Brain_TIV,3,Brain_Right,R_GM,8,R_GM
+58,L_frontal_operculum,29,frontal_operculum,12,GM,5,GM,1,GM,GM,5,GM,2,Left,2,L_frontal,1,Brain_TIV,4,Brain_Left,L_GM,9,L_GM
 59,R_frontal_pole,30,frontal_pole,12,GM,5,GM,1,GM,GM,5,GM,1,Right,1,R_frontal,1,Brain_TIV,3,Brain_Right,R_GM,8,R_GM
 60,L_frontal_pole,30,frontal_pole,12,GM,5,GM,1,GM,GM,5,GM,2,Left,2,L_frontal,1,Brain_TIV,4,Brain_Left,L_GM,9,L_GM
 61,R_fusiform_gyrus,31,fusiform_gyrus,12,GM,5,GM,1,GM,GM,5,GM,1,Right,3,R_temporal,1,Brain_TIV,3,Brain_Right,R_GM,8,R_GM
@@ -106,8 +106,8 @@ label,Name,label_RL,label_RL_Name,tissueSynth,tissueSynth_Name,tissueRegDil,tiss
 104,L_parahippocampal_gyrus,52,parahippocampal_gyrus,12,GM,5,GM,1,GM,GM,5,GM,2,Left,10,L_limbic,1,Brain_TIV,4,Brain_Left,L_GM,9,L_GM
 105,R_posterior_insula,53,posterior_insula,12,GM,5,GM,1,GM,GM,5,GM,1,Right,11,R_insular,1,Brain_TIV,3,Brain_Right,R_GM,8,R_GM
 106,L_posterior_insula,53,posterior_insula,12,GM,5,GM,1,GM,GM,5,GM,2,Left,12,L_insular,1,Brain_TIV,4,Brain_Left,L_GM,9,L_GM
-107,R_parietal_operculum,54,parietal_operculum,12,GM,5,GM,1,GM,GM,5,GM,1,Right,11,R_insular,1,Brain_TIV,3,Brain_Right,R_GM,8,R_GM
-108,L_parietal_operculum,54,parietal_operculum,12,GM,5,GM,1,GM,GM,5,GM,2,Left,12,L_insular,1,Brain_TIV,4,Brain_Left,L_GM,9,L_GM
+107,R_parietal_operculum,54,parietal_operculum,12,GM,5,GM,1,GM,GM,5,GM,1,Right,5,R_parietal,1,Brain_TIV,3,Brain_Right,R_GM,8,R_GM
+108,L_parietal_operculum,54,parietal_operculum,12,GM,5,GM,1,GM,GM,5,GM,2,Left,6,L_parietal,1,Brain_TIV,4,Brain_Left,L_GM,9,L_GM
 109,R_postcentral_gyrus,55,postcentral_gyrus,12,GM,5,GM,1,GM,GM,5,GM,1,Right,5,R_parietal,1,Brain_TIV,3,Brain_Right,R_GM,8,R_GM
 110,L_postcentral_gyrus,55,postcentral_gyrus,12,GM,5,GM,1,GM,GM,5,GM,2,Left,6,L_parietal,1,Brain_TIV,4,Brain_Left,L_GM,9,L_GM
 111,R_posterior_orbital_gyrus,56,posterior_orbital_gyrus,12,GM,5,GM,1,GM,GM,5,GM,1,Right,1,R_frontal,1,Brain_TIV,3,Brain_Right,R_GM,8,R_GM
@@ -118,8 +118,8 @@ label,Name,label_RL,label_RL_Name,tissueSynth,tissueSynth_Name,tissueRegDil,tiss
 116,L_precentral_gyrus,58,precentral_gyrus,12,GM,5,GM,1,GM,GM,5,GM,2,Left,2,L_frontal,1,Brain_TIV,4,Brain_Left,L_GM,9,L_GM
 117,R_planum_temporale,59,planum_temporale,12,GM,5,GM,1,GM,GM,5,GM,1,Right,3,R_temporal,1,Brain_TIV,3,Brain_Right,R_GM,8,R_GM
 118,L_planum_temporale,59,planum_temporale,12,GM,5,GM,1,GM,GM,5,GM,2,Left,4,L_temporal,1,Brain_TIV,4,Brain_Left,L_GM,9,L_GM
-119,R_subcallosal_area,60,subcallosal_area,12,GM,5,GM,1,GM,GM,5,GM,1,Right,1,R_frontal,1,Brain_TIV,3,Brain_Right,R_GM,8,R_GM
-120,L_subcallosal_area,60,subcallosal_area,12,GM,5,GM,1,GM,GM,5,GM,2,Left,2,L_frontal,1,Brain_TIV,4,Brain_Left,L_GM,9,L_GM
+119,R_subcallosal_area,60,subcallosal_area,12,GM,5,GM,1,GM,GM,5,GM,1,Right,9,R_limbic,1,Brain_TIV,3,Brain_Right,R_GM,8,R_GM
+120,L_subcallosal_area,60,subcallosal_area,12,GM,5,GM,1,GM,GM,5,GM,2,Left,10,L_limbic,1,Brain_TIV,4,Brain_Left,L_GM,9,L_GM
 121,R_sup_frontal_gyrus,61,sup_frontal_gyrus,12,GM,5,GM,1,GM,GM,5,GM,1,Right,1,R_frontal,1,Brain_TIV,3,Brain_Right,R_GM,8,R_GM
 122,L_sup_frontal_gyrus,61,sup_frontal_gyrus,12,GM,5,GM,1,GM,GM,5,GM,2,Left,2,L_frontal,1,Brain_TIV,4,Brain_Left,L_GM,9,L_GM
 123,R_supplementary_motor_cortex,62,supplementary_motor_cortex,12,GM,5,GM,1,GM,GM,5,GM,1,Right,1,R_frontal,1,Brain_TIV,3,Brain_Right,R_GM,8,R_GM
