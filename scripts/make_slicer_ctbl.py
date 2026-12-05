@@ -3,7 +3,7 @@
     python scripts/make_slicer_ctbl.py
 
 The .ctbl files are committed in the code (used by the --slicer_scene option), this script only needs to be
-rerun when a csv file or the colors below change. Written files (in SIAMpred/) :
+rerun when a csv file or the colors change. Written files (in SIAMpred/) :
     vascular_All_label_remaps.ctbl : labels of the regrouped map All_lab_* (label / Name of vascular_All csv)
     allen_All_label_remaps.ctbl    : labels of the Allen csv (GM_allen region names)
     vascular_Lobes.ctbl            : lobe maps Lobes_GMAllen_* / Lobes_GMAssN_* (Lobes / Lobes_Name of vascular_All)
@@ -11,78 +11,44 @@ rerun when a csv file or the colors below change. Written files (in SIAMpred/) :
 
 Slicer color table format : one line per label "value name R G B A" (0-255), names without spaces.
 
-Colors : one base color per tissue (TISSUE_COLORS) ; the labels of a tissue group (tissueRegion_Name column)
-get shades around this base color (hue / lightness variation), so that a region stays recognisable in the
-regrouped map while its sub-regions can be told apart.
+Colors : the ones of the synthgen videos (synthgen/video, copied in video_region_colors.py) :
+    - tissues : COLORS of synthgen/video/blender_common.py (TISSUE_COLORS below)
+    - sub-regions : region_group(tissue, region) of video_region_colors.py, the tissue being the
+      targetReg_Name column ; GM lobes read from the csv (Lobes_Name / Region column, lobes_from_csv)
+      'fixed' groups keep their color ; 'shade' groups get the pastel shades of shades() ; the thalamus
+      ('radial', centre light -> outside dark in the videos) gets the THAL_IN -> THAL_OUT gradient.
+    In the videos the shades are given from the 3D position of the meshes (neighbours far apart) : no mesh here,
+    so the shades are given in the label order of each group, R/L of a structure sharing the same color, and two
+    consecutive structures of a group getting shades far apart.
 """
 import colorsys
 import os
+import sys
 
 import pandas as pd
 
-CODE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'SIAMpred')
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+CODE_DIR = os.path.join(SCRIPT_DIR, '..', 'SIAMpred')
+sys.path.insert(0, SCRIPT_DIR)
+import video_region_colors as rc  # noqa: E402
 
-# base color (R, G, B 0-255) of each tissue group (tissueRegion_Name / targetReg_Name / tissue model names)
+# synthgen/video/blender_common.py COLORS, per SIAM tissue name
 TISSUE_COLORS = {
-    'background': (0, 0, 0),
-    'GM': (205, 62, 78),
-    'WM': (245, 245, 220),
-    'CSF': (60, 110, 200),
-    'Thal': (0, 118, 14),
-    'deep_nuclei': (122, 186, 220),
-    'Cereb': (230, 148, 34),
-    'Cereb_nu': (200, 120, 20),
-    'Skull': (200, 200, 170),
-    'Head': (205, 160, 120),
-    'Amyg': (103, 255, 255),
-    'Hippo': (220, 216, 20),
-    'Caud': (122, 186, 220),
-    'Stri': (100, 160, 220),
-    'Put': (236, 13, 176),
-    'Pal': (12, 48, 255),
-    'ACC': (255, 165, 0),
-    'Claus': (150, 100, 200),
-    'RU': (180, 30, 30),
-    'SN': (60, 30, 30),
-    'STN': (120, 80, 160),
-    'colliculus': (170, 120, 60),
-    'Lesion': (255, 0, 0),
-    'lesion': (255, 0, 0),
+    'GM': (0.80, 0.55, 0.55), 'WM': (0.97, 0.93, 0.72), 'CSF': (0.40, 0.85, 0.95), 'Thal': (0.30, 0.70, 0.40),
+    'deep_nuclei': (0.35, 0.55, 0.90), 'Cereb': (0.85, 0.65, 0.35), 'Skull': (0.86, 0.91, 0.78),
+    'Head': (0.85, 0.66, 0.55), 'Lesion': (1.0, 0.15, 0.15), 'lesion': (1.0, 0.15, 0.15),
 }
-LESION_COLOR = (255, 0, 0)
-DEFAULT_COLOR = (128, 128, 128)
+DEFAULT_COLOR = (0.72, 0.72, 0.72)
+N_SHADES = 8
+SHADE_STEP = 3  # consecutive structures of a group : shades 0, 3, 6, 1, 4, 7, 2, 5 (far apart)
 
-# model 4 tissue model labels (dataset.json of Dataset782 cascade_fullres) + Lesion model
+# model 4 tissue model labels (dataset.json of Dataset782 cascade_fullres)
 TISSUE_V04 = {'background': 0, 'GM': 1, 'Thal': 2, 'deep_nuclei': 3, 'WM': 4, 'Cereb': 5, 'CSF': 6, 'Skull': 7,
               'Head': 8}
 
-# lobes : one hue per lobe, the left side is darker
-LOBE_COLORS = {
-    'frontal': (220, 60, 60), 'temporal': (60, 160, 60), 'parietal': (60, 100, 220), 'occipital': (230, 200, 40),
-    'limbic': (200, 80, 200), 'insular': (40, 200, 200), 'hippo': (220, 216, 20), 'Amyg': (103, 255, 255),
-}
 
-
-def tissue_color(group):
-    if group in TISSUE_COLORS:
-        return TISSUE_COLORS[group]
-    if 'Lesion' in group or 'Tumor' in group or 'Edema' in group:
-        return LESION_COLOR
-    return DEFAULT_COLOR
-
-
-def shade(rgb, k, n):
-    """k-th shade (0 <= k < n) around the base color rgb : hue +-0.06, lightness +-0.18"""
-    if n <= 1:
-        return rgb
-    h, l, s = colorsys.rgb_to_hls(*[c / 255 for c in rgb])
-    # golden ratio sequence in [-0.5 0.5] : neighbours (often R / L of the same structure) look different
-    t = ((k * 0.618034) % 1) - 0.5
-    u = ((k * 0.381966 + 0.25) % 1) - 0.5
-    h = (h + 0.12 * t) % 1
-    l = min(max(l + 0.36 * u, 0.15), 0.92)
-    s = min(max(s, 0.35), 1)
-    return tuple(int(round(c * 255)) for c in colorsys.hls_to_rgb(h, l, s))
+def to255(rgb):
+    return tuple(int(round(min(max(c, 0), 1) * 255)) for c in rgb)
 
 
 def ctbl_name(name):
@@ -90,49 +56,79 @@ def ctbl_name(name):
 
 
 def write_ctbl(entries, path):
-    """entries : list of (value, name, (R, G, B)) ; background (0) written fully transparent"""
+    """entries : list of (value, name, (r, g, b) in [0 1]) ; background (0) written black, fully transparent"""
     with open(path, 'w') as f:
-        for value, name, (r, g, b) in sorted(entries, key=lambda e: e[0]):
-            alpha = 0 if value == 0 else 255
-            f.write(f'{int(value)} {ctbl_name(name)} {r} {g} {b} {alpha}\n')
-    print(f'written {path} ({len(entries)} labels)')
+        for value, name, rgb in sorted(entries, key=lambda e: e[0]):
+            r, g, b = (0, 0, 0) if value == 0 else to255(rgb)
+            f.write(f'{int(value)} {ctbl_name(name)} {r} {g} {b} {0 if value == 0 else 255}\n')
+    print(f'written {os.path.normpath(path)} ({len(entries)} labels)')
 
 
-def labels_with_group_shades(df, value_col, name_col, group_col):
+def structure(name):
+    return name[2:] if name[:2] in ('L_', 'R_') else name
+
+
+def region_colors(df):
+    """label -> color for a SIAM label csv (label, Name, targetReg_Name columns)"""
+    df = df[df.label > 0].sort_values('label')
+    groups = {}  # (tissue, group) -> [structure names in label order]
+    info = []
+    for _, row in df.iterrows():
+        tissue = row.targetReg_Name
+        group, rgb, mode = rc.region_group(tissue, row.Name, TISSUE_COLORS.get(tissue, DEFAULT_COLOR))
+        key = (tissue, group)
+        st = structure(row.Name)
+        groups.setdefault(key, [])
+        if st not in groups[key]:
+            groups[key].append(st)
+        info.append((int(row.label), row.Name, key, st, rgb, mode))
+
+    entries = [(0, 'background', (0, 0, 0))]
+    for value, name, key, st, rgb, mode in info:
+        k, n = groups[key].index(st), len(groups[key])
+        if mode == 'fixed':
+            col = rgb
+        elif mode == 'radial':
+            t = k / max(n - 1, 1)
+            col = tuple((1 - t) * a + t * b for a, b in zip(rc.THAL_IN, rc.THAL_OUT))
+        else:
+            col = rc.shades(rgb, N_SHADES)[(k * SHADE_STEP) % N_SHADES] if n > 1 else rgb
+        entries.append((value, name, col))
+    return entries
+
+
+def lobe_colors(dfv):
+    lobe_rgb = {'frontal': rc.LOBES['frontal'][0], 'parietal': rc.LOBES['parietal'][0],
+                'temporal': rc.LOBES['temporal'][0], 'occipital': rc.LOBES['occipital'][0],
+                'limbic': rc.LOBES['limbic'][0], 'insular': rc.LOBES['insula'][0],
+                'hippo': rc.HIPPO, 'Amyg': rc.AMYG}
+    lobes = dfv[['Lobes', 'Lobes_Name']].dropna().drop_duplicates().sort_values('Lobes')
     entries = []
-    for group, dfg in df.groupby(group_col, sort=False):
-        base = tissue_color(group)
-        dfg = dfg.sort_values(value_col)
-        for k, (_, row) in enumerate(dfg.iterrows()):
-            color = (0, 0, 0) if row[value_col] == 0 else shade(base, k, len(dfg))
-            entries.append((int(row[value_col]), row[name_col], color))
+    for _, row in lobes.iterrows():
+        if row.Lobes == 0:
+            entries.append((0, row.Lobes_Name, (0, 0, 0)))
+            continue
+        side, lobe = row.Lobes_Name.split('_', 1)
+        rgb = lobe_rgb.get(lobe, DEFAULT_COLOR)
+        if side == 'L':  # same color as the videos for R, a little darker for L (hemispheres told apart)
+            h, l, s = colorsys.rgb_to_hls(*rgb)
+            rgb = colorsys.hls_to_rgb(h, l * 0.8, s)
+        entries.append((int(row.Lobes), row.Lobes_Name, rgb))
     return entries
 
 
 def main():
-    dfv = pd.read_csv(os.path.join(CODE_DIR, 'vascular_All_label_remaps.csv'))
-    dfa = pd.read_csv(os.path.join(CODE_DIR, 'allen_All_label_remaps.csv'))
+    fv = os.path.join(CODE_DIR, 'vascular_All_label_remaps.csv')
+    fa = os.path.join(CODE_DIR, 'allen_All_label_remaps.csv')
+    dfv, dfa = pd.read_csv(fv), pd.read_csv(fa)
 
-    write_ctbl(labels_with_group_shades(dfv, 'label', 'Name', 'tissueRegion_Name'),
-               os.path.join(CODE_DIR, 'vascular_All_label_remaps.ctbl'))
-    write_ctbl(labels_with_group_shades(dfa, 'label', 'Name', 'tissueRegion_Name'),
-               os.path.join(CODE_DIR, 'allen_All_label_remaps.ctbl'))
+    rc.lobes_from_csv(fv)  # GM lobes of the vascular table (Lobes_Name)
+    write_ctbl(region_colors(dfv), os.path.join(CODE_DIR, 'vascular_All_label_remaps.ctbl'))
+    write_ctbl(lobe_colors(dfv), os.path.join(CODE_DIR, 'vascular_Lobes.ctbl'))
+    rc.lobes_from_csv(fa)  # GM lobes of the Allen table (Region)
+    write_ctbl(region_colors(dfa), os.path.join(CODE_DIR, 'allen_All_label_remaps.ctbl'))
 
-    lobes = dfv[['Lobes', 'Lobes_Name']].dropna().drop_duplicates().sort_values('Lobes')
-    entries = []
-    for _, row in lobes.iterrows():
-        name = row.Lobes_Name
-        if row.Lobes == 0:
-            entries.append((0, name, (0, 0, 0)))
-            continue
-        side, lobe = name.split('_', 1)
-        rgb = LOBE_COLORS.get(lobe, DEFAULT_COLOR)
-        if side == 'L':
-            rgb = tuple(int(c * 0.7) for c in rgb)
-        entries.append((int(row.Lobes), name, rgb))
-    write_ctbl(entries, os.path.join(CODE_DIR, 'vascular_Lobes.ctbl'))
-
-    write_ctbl([(v, n, tissue_color(n)) for n, v in TISSUE_V04.items()],
+    write_ctbl([(v, n, TISSUE_COLORS[n] if v else (0, 0, 0)) for n, v in TISSUE_V04.items()],
                os.path.join(CODE_DIR, 'tissue_V04.ctbl'))
 
 
