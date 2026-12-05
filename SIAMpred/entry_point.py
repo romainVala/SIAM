@@ -76,8 +76,9 @@ def main():
     parser.add_argument('--slicer_scene', action='store_true', required=False,
                         help="add this flag to write one 3D Slicer scene (.mrml) per input file, in the sub-folder "
                              "slicer_scene of the output folder : the input image and the predicted label maps "
-                             "(All_lab_* shown by default if --regroup_regions, lobe maps, tissue, sub-regions of -r) "
-                             "with their color tables (.ctbl). Done at the end of the prediction (existing predictions "
+                             "(All_lab_*, lobe maps, tissue, sub-regions of -r) with their color tables (.ctbl) ; "
+                             "with --regroup_regions, also the regions as 3D segmentations in folders "
+                             "(Regions > GM > GM_frontal ...). Done at the end of the prediction (existing predictions "
                              "are not recomputed, so it can be rerun with the same -i -o -m -r options to only write "
                              "the scenes). Open with: Slicer <scene>.mrml (or drag and drop in Slicer)")
 
