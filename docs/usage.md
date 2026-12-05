@@ -69,13 +69,13 @@ options:
                         WM --regroup_regions only regroups WM). Tissues without sub-region prediction are set to the
                         first final label of their region : CSF 1, WM 3, Cereb 5, Head 11, GM 39, Thal 239,
                         deep_nuclei 273, Skull 329, Lesion 353
-  --slicer_scene        add this flag to write one 3D Slicer scene (.mrml) per input file, in the sub-folder
-                        slicer_scene of the output folder : the input image and the predicted label maps (All_lab_*,
-                        lobe maps, tissue, sub-regions of -r) with their color tables (.ctbl) ; with
-                        --regroup_regions, also the regions as 3D segmentations in folders (Regions > GM > GM_frontal
-                        ...). Done at the end of the prediction (existing predictions are not recomputed, so it can be
-                        rerun with the same -i -o -m -r options to only write the scenes). Open with: Slicer
-                        <scene>.mrml (or drag and drop in Slicer)
+  --slicer_scene        add this flag to write 3D Slicer scenes (.mrml) in the sub-folder slicer_scene of the output
+                        folder, two per input file : <name>_all_region.mrml (input image, tissue and sub-region
+                        predictions as segmentations in folders, ex: Regions > GM > reg_GM_allen, reg_GM_vascular)
+                        and, with --regroup_regions, <name>.mrml (input image + All_lab_*). Done at the end of the
+                        prediction (existing predictions are not recomputed, so it can be rerun with the same -i -o -m
+                        -r options to only write the scenes). Open with: Slicer <scene>.mrml (or drag and drop in
+                        Slicer)
   --zoom ZOOM           float, default 0 : the voxel size is read from the nifti header. x.x > 0 : the voxel size is
                         the header voxel size * x.x, per axis (!!without reslicing!!), ex: 1.3 enlarges the head by
                         30% (small baby heads), 0.8 shrinks it. -1 : automatic zoom = resolution of the final tissue
@@ -123,23 +123,23 @@ siam-pred -i INPUT -m 4 --lowres -r none -n 1  # very light version : first fold
   **All the wanted regions must be given with `-r`** (default: all): only the regions of the current command are regrouped,
   even if other region predictions exist in the output folder. Ex: `-r CSF`, then `-r WM --regroup_regions` only regroups WM
   (CSF keeps its tissue label 1) ; use `-r CSF,WM --regroup_regions` instead (CSF is not recomputed).
-- `--slicer_scene` : writes one [3D Slicer](https://www.slicer.org) (tested with 5.12) scene per input file in the sub-folder `slicer_scene`
-  of the output folder (`slicer_scene/<prediction name>.mrml`). The scene loads the input image and the predicted label
-  maps with their color table : `All_lab_*` (shown by default, with `--regroup_regions`), the lobe maps, the tissue
-  prediction (shown when there is no `All_lab_*`) and the sub-region predictions of the `-r` regions.
-  Open it with `Slicer slicer_scene/<name>.mrml` (or drag and drop it in Slicer). The images are not copied: the scene
-  uses paths relative to its folder, so keep the output folder structure (and the input image location) when moving
-  the results. As with `--regroup_regions`, existing predictions are not recomputed : rerun the same command with
-  `--slicer_scene` to only write the scenes, ex: `siam-pred -i INPUT -m 4 --regroup_regions --slicer_scene`.
-  The colors come from the Slicer color tables (`.ctbl`) shipped next to the label csv files in `SIAMpred/`
-  (generated from the csv files by `scripts/make_slicer_ctbl.py`).
-  With `--regroup_regions`, the scene also contains the regions as 3D segmentations (one `.seg.nrrd` per region in
-  `slicer_scene/<name>_seg/`, the GM split per lobe), shown in the 3D view (layout 3D + 3 slices) and as outlines in
-  the slice views, and organised in folders in the Data module: `<subject> > Regions > GM > GM_frontal ...`,
-  `Regions > WM`, `deep_nuclei`, `Thal`, `Cereb`, `CSF`, `Skull`, `Head`. The GM lobes are shown at start; one click on
-  the eye of a folder or of a region shows / hides it (right click > "Show only" isolates it), hovering a surface or
-  an outline gives the label name. The `All_lab` label map is one click away (eye of `All_lab`) for the filled 2D view.
-  The 3D surfaces are computed when the scene is loaded (~15 s for a 1 mm prediction).
+- `--slicer_scene` : writes [3D Slicer](https://www.slicer.org) scenes (tested with 5.12) in the sub-folder `slicer_scene`
+  of the output folder, two per input file:
+  - `<prediction name>_all_region.mrml` : the input image with the tissue prediction and each sub-region prediction
+    (the cropped `pred_reg_*` volumes, not the merged values) as segmentations, organised in folders in the Data module:
+    `<subject> > Regions > GM > reg_GM_allen_P4, reg_GM_vascular_P4`, `Regions > WM > reg_WM_vascular_P4` ... so both
+    GM parcellations are in the same view. The GM is shown at start (3D surfaces + outlines in the slice views); one
+    click on the eye of a folder or a region shows / hides it (right click > "Show only" isolates it), hovering a
+    surface or an outline gives the label name.
+  - `<prediction name>.mrml` (with `--regroup_regions`) : the input image with the regrouped map `All_lab_*` as a
+    segmentation, plus the label maps `All_lab_*`, `Lobes_GMAllen_*`, `Lobes_GMAssN_*`.
+
+  Open a scene with `Slicer slicer_scene/<name>.mrml` (or drag and drop it in Slicer). No image is written: the scenes
+  read the nifti predictions directly, with paths relative to the scene folder, so keep the output folder structure
+  (and the input image location) when moving the results. As with `--regroup_regions`, existing predictions are not
+  recomputed: rerun the same command with `--slicer_scene` to only write the scenes,
+  ex: `siam-pred -i INPUT -m 4 --regroup_regions --slicer_scene`.
+  The colors come from the Slicer color tables `SIAMpred/*_colormap1.ctbl` (looked up by label name).
 
 ## Model weights
 

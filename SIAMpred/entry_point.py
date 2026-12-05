@@ -74,13 +74,13 @@ def main():
                              "CSF 1, WM 3, Cereb 5, Head 11, GM 39, Thal 239, deep_nuclei 273, Skull 329, Lesion 353")
 
     parser.add_argument('--slicer_scene', action='store_true', required=False,
-                        help="add this flag to write one 3D Slicer scene (.mrml) per input file, in the sub-folder "
-                             "slicer_scene of the output folder : the input image and the predicted label maps "
-                             "(All_lab_*, lobe maps, tissue, sub-regions of -r) with their color tables (.ctbl) ; "
-                             "with --regroup_regions, also the regions as 3D segmentations in folders "
-                             "(Regions > GM > GM_frontal ...). Done at the end of the prediction (existing predictions "
-                             "are not recomputed, so it can be rerun with the same -i -o -m -r options to only write "
-                             "the scenes). Open with: Slicer <scene>.mrml (or drag and drop in Slicer)")
+                        help="add this flag to write 3D Slicer scenes (.mrml) in the sub-folder slicer_scene of the "
+                             "output folder, two per input file : <name>_all_region.mrml (input image, tissue and "
+                             "sub-region predictions as segmentations in folders, ex: Regions > GM > reg_GM_allen, "
+                             "reg_GM_vascular) and, with --regroup_regions, <name>.mrml (input image + All_lab_*). "
+                             "Done at the end of the prediction (existing predictions are not recomputed, so it can "
+                             "be rerun with the same -i -o -m -r options to only write the scenes). "
+                             "Open with: Slicer <scene>.mrml (or drag and drop in Slicer)")
 
     parser.add_argument('--zoom', default=0, type=float, required=False,
                         help="float, default 0 : the voxel size is read from the nifti header. "

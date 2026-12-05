@@ -1,23 +1,18 @@
 """3D Slicer scenes (.mrml) of the SIAM predictions (option --slicer_scene).
 
-One scene per input file, in the sub-folder 'slicer_scene' of the output folder :
-    slicer_scene/<prediction name>.mrml  : input image + label maps, each with its color table
-    slicer_scene/*.ctbl                  : the color tables used by the scenes
-The scene refers to the nifti files with paths relative to the scene folder (no copy of the images) : keep the
-output folder structure (and the input image location) when moving the results.
-
-With All_lab_* (--regroup_regions), the regions are also added as 3D segmentations (slicer_scene/<name>_seg/*.seg.nrrd,
-one per region, the GM split per lobe), in folders of the Data module : <subject> > Regions > GM > GM_frontal ...
-(the eye of a folder shows / hides all its content), GM visible at start, outlines in the slice views.
-
-Label maps of a scene (when they exist) :
-    - the regrouped map All_lab_* (--regroup_regions, shown at start when there is no segmentation),
-      color table vascular_All_label_remaps.ctbl
-    - the lobe maps Lobes_GMAllen_* / Lobes_GMAssN_*, color table vascular_Lobes.ctbl
-    - the tissue prediction (shown when there is no All_lab_*), color table from its dataset.json
-    - the sub-region predictions pred_reg_*/, color tables from their dataset.json
-The colors come from the .ctbl files shipped in SIAMpred/ (generated from the label csv files by
-scripts/make_slicer_ctbl.py), looked up by label name.
+Two scenes per input file, in the sub-folder 'slicer_scene' of the output folder :
+    <prediction name>.mrml             (with All_lab_*, --regroup_regions) : the regrouped map
+        input image (background) + All_lab_* as a segmentation (3D surfaces + outlines in the slice views)
+        + the label maps All_lab_*, Lobes_GMAllen_*, Lobes_GMAssN_*
+    <prediction name>_all_region.mrml  : the predictions themselves (not the merged values)
+        input image + the tissue prediction and each sub-region prediction (cropped volumes pred_reg_*/) as
+        segmentations, in folders of the Data module : <subject> > Regions > GM > reg_GM_allen, reg_GM_vascular ;
+        Regions > WM > reg_WM_vascular ... (both GM parcellations in the same view)
+    *.ctbl : the color tables used by the scenes
+No image is written : the segmentations are read directly from the nifti predictions (names and colors from their
+color table). The scenes refer to the nifti files with paths relative to the scene folder : keep the output folder
+structure (and the input image location) when moving the results.
+The colors come from the *_colormap1.ctbl files shipped in SIAMpred/, looked up by label name.
 """
 import hashlib
 import json
@@ -27,11 +22,12 @@ from xml.sax.saxutils import quoteattr
 
 CODE_DIR = os.path.dirname(os.path.realpath(__file__))
 SCENE_DIR_NAME = 'slicer_scene'
-CTBL_ALL_LAB = 'vascular_All_label_remaps.ctbl'
-CTBL_LOBES = 'vascular_Lobes.ctbl'
-CTBL_TISSUE = 'tissue_V04.ctbl'
+CTBL_SUFFIX = '_colormap1.ctbl'  # color tables shipped in SIAMpred/ (Slicer format)
+CTBL_ALL_LAB = 'vascular_All_label_remaps' + CTBL_SUFFIX
+CTBL_LOBES = 'vascular_Lobes' + CTBL_SUFFIX
+CTBL_TISSUE = 'tissue_V04' + CTBL_SUFFIX
 # name -> color lookup order (first file containing the name wins)
-CTBL_NAME_SOURCES = (CTBL_TISSUE, CTBL_ALL_LAB, 'allen_All_label_remaps.ctbl', CTBL_LOBES)
+CTBL_NAME_SOURCES = (CTBL_TISSUE, CTBL_ALL_LAB, 'allen_All_label_remaps' + CTBL_SUFFIX, CTBL_LOBES)
 LESION_COLOR = (255, 0, 0)
 
 
@@ -106,15 +102,17 @@ def _ref(**roles):
     return ''.join(f'{role}:{node_id};' for role, node_id in roles.items() if node_id)
 
 
-def write_mrml(scene_path, image_file, labelmaps, shown=0, label_opacity=0.6, segmentations=(), subject=None):
+def write_mrml(scene_path, image_file, labelmaps=(), segmentations=(), shown_label=None, subject=None,
+               label_opacity=0.6, preferred_3d='Closed surface'):
     """
     scene_path    : .mrml file written
     image_file    : background (scalar) volume
-    labelmaps     : list of (nifti file, node name, color table file .ctbl)
-    shown         : index (in labelmaps) of the label map displayed in the slice views (None : no label map shown)
-    segmentations : list of (.seg.nrrd file, node name, folder path (tuple of folder names), visible) : shown in 3D
-                    (closed surface computed at loading) and as outlines in the slice views, placed in folders
-                    of the subject hierarchy (Data module : the eye of a folder shows / hides all its content)
+    labelmaps     : list of (nifti file, node name, color table .ctbl)
+    segmentations : list of (nifti label file, node name, color table .ctbl, folder path (tuple of names), visible) :
+                    segmentations read from the nifti (segment names / colors from the color table), shown in 3D and
+                    as outlines in the slice views, placed in folders of the subject hierarchy (Data module : the eye
+                    of a folder shows / hides all its content)
+    shown_label   : index (in labelmaps) of the label map shown in the slice views at start (None : none)
     subject       : name of the top folder of the subject hierarchy (default : scene file name)
     File paths are written relative to the scene folder.
     """
@@ -125,7 +123,7 @@ def write_mrml(scene_path, image_file, labelmaps, shown=0, label_opacity=0.6, se
 
     def name_of(f):
         base = os.path.basename(f)
-        for ext in ('.nii.gz', '.nii', '.ctbl'):
+        for ext in ('.nii.gz', '.nii', '.ctbl', '.mrml'):
             if base.endswith(ext):
                 return base[:-len(ext)]
         return base
@@ -135,9 +133,9 @@ def write_mrml(scene_path, image_file, labelmaps, shown=0, label_opacity=0.6, se
     def node(tag, **atts):
         lines.append(f' <{tag} ' + ' '.join(f'{k}={quoteattr(str(v))}' for k, v in atts.items()) + ' />')
 
-    # color tables (one node per distinct file)
+    # color tables first (read before the label maps / segmentations that use them), one node per file
     ctbl_ids = {}
-    for _, _, ctbl in labelmaps:
+    for ctbl in [e[2] for e in labelmaps] + [e[2] for e in segmentations]:
         if ctbl and ctbl not in ctbl_ids:
             k = len(ctbl_ids) + 1
             ctbl_ids[ctbl] = f'vtkMRMLColorTableNode{k}'
@@ -166,22 +164,22 @@ def write_mrml(scene_path, image_file, labelmaps, shown=0, label_opacity=0.6, se
         node('LabelMapVolume', id=vid, name=nname or name_of(fnii), references=_ref(display=did, storage=sid))
         label_ids.append(vid)
 
-    # segmentations (3D)
+    # segmentations, read from the nifti label maps
     seg_ids = []
-    for k, (fseg, nname, _, visible) in enumerate(segmentations, start=1):
+    for k, (fnii, nname, ctbl, _, visible) in enumerate(segmentations, start=1):
         sid, did, nid = (f'vtkMRMLSegmentationStorageNode{k}', f'vtkMRMLSegmentationDisplayNode{k}',
                          f'vtkMRMLSegmentationNode{k}')
-        vis = 'true' if visible else 'false'
-        node('SegmentationStorage', id=sid, name=f'SegmentationStorage{k}', fileName=rel(fseg), useCompression='1')
-        node('SegmentationDisplay', id=did, name=f'SegmentationDisplay{k}', visibility=vis, visibility2D='true',
-             visibility3D='true', PreferredDisplayRepresentationName2D='Binary labelmap',
-             PreferredDisplayRepresentationName3D='Closed surface', Visibility2DFill='false',
+        node('SegmentationStorage', id=sid, name=f'SegmentationStorage{k}', fileName=rel(fnii), useCompression='1')
+        node('SegmentationDisplay', id=did, name=f'SegmentationDisplay{k}', visibility='true' if visible else 'false',
+             visibility2D='true', visibility3D='true', PreferredDisplayRepresentationName2D='Binary labelmap',
+             PreferredDisplayRepresentationName3D=preferred_3d, Visibility2DFill='false',
              Visibility2DOutline='true', Opacity3D='1')
-        node('Segmentation', id=nid, name=nname, references=_ref(display=did, storage=sid))
+        node('Segmentation', id=nid, name=nname,
+             references=_ref(display=did, storage=sid, labelmapConversionColorTableNode=ctbl_ids.get(ctbl)))
         seg_ids.append(nid)
 
     # slice views : input image in background, the shown label map on top
-    label_id = label_ids[shown] if (shown is not None and label_ids) else None
+    label_id = label_ids[shown_label] if (shown_label is not None and label_ids) else None
     node('Selection', id='vtkMRMLSelectionNodeSingleton', name='Selection', singletonTag='Singleton',
          references=_ref(activeVolume='vtkMRMLScalarVolumeNode1', activeLabelVolume=label_id))
     for view in ('Red', 'Yellow', 'Green'):
@@ -202,13 +200,13 @@ def write_mrml(scene_path, image_file, labelmaps, shown=0, label_opacity=0.6, se
         return len(items)
 
     scene_item = item(0, name='Scene', type='', attributes='Level^Scene|')
-    subject_item = item(scene_item, name=subject or name_of(scene_path).removesuffix('.mrml'), type='Folder',
-                        attributes='Level^Folder|')
+    subject_item = item(scene_item, name=subject or name_of(scene_path), type='Folder', attributes='Level^Folder|')
     item(subject_item, dataNode='vtkMRMLScalarVolumeNode1', type='Volumes')
     for vid in label_ids:
         item(subject_item, dataNode=vid, type='LabelMaps')
-    for nid, (_, _, folders, _) in zip(seg_ids, segmentations):
+    for nid, seg in zip(seg_ids, segmentations):
         parent = subject_item
+        folders = seg[3]
         for depth in range(len(folders)):
             key = tuple(folders[:depth + 1])
             if key not in folder_ids:
@@ -234,108 +232,6 @@ def write_mrml(scene_path, image_file, labelmaps, shown=0, label_opacity=0.6, se
 
 
 # ============================================================================
-# Segmentations (.seg.nrrd)
-# ============================================================================
-def write_seg_nrrd(path, data, affine, segments):
-    """
-    Slicer segmentation file (binary labelmap, one layer) from a label array.
-    data     : 3D integer array (voxel order of the nifti), only the values of segments are kept
-    affine   : nifti affine (voxel -> RAS)
-    segments : list of (label value, name, (R, G, B) 0-255)
-    The volume is cropped to the bounding box of the segments. Return False if no segment voxel.
-    """
-    import gzip
-    import numpy as np
-    values = [v for v, _, _ in segments]
-    mask = np.isin(data, values)
-    if not mask.any():
-        return False
-    idx = np.nonzero(mask)
-    lo = [int(i.min()) for i in idx]
-    hi = [int(i.max()) + 1 for i in idx]
-    crop = np.where(mask, data, 0)[lo[0]:hi[0], lo[1]:hi[1], lo[2]:hi[2]]
-    crop = crop.astype(np.int16 if crop.max() < 32768 else np.int32)
-    ras2lps = np.diag([-1, -1, 1])
-    directions = ras2lps @ affine[:3, :3]
-    origin = ras2lps @ (affine[:3, :3] @ np.array(lo) + affine[:3, 3])
-    size = crop.shape
-    extent = f'0 {size[0] - 1} 0 {size[1] - 1} 0 {size[2] - 1}'
-
-    def vec(v):
-        return '(' + ','.join(f'{x:.10g}' for x in v) + ')'
-
-    header = ['NRRD0004', f"type: {'short' if crop.dtype == np.int16 else 'int'}", 'dimension: 3',
-              'space: left-posterior-superior', f'sizes: {size[0]} {size[1]} {size[2]}',
-              'space directions: ' + ' '.join(vec(directions[:, i]) for i in range(3)),
-              'kinds: domain domain domain', 'endian: little', 'encoding: gzip', f'space origin: {vec(origin)}',
-              'Segmentation_ContainedRepresentationNames:=Binary labelmap|Closed surface|',
-              'Segmentation_ConversionParameters:=Smoothing factor|0.5|&',
-              'Segmentation_MasterRepresentation:=Binary labelmap',
-              'Segmentation_ReferenceImageExtentOffset:=0 0 0']
-    for i, (value, name, rgb) in enumerate(segments):
-        header += [f'Segment{i}_ID:=Segment_{value}', f'Segment{i}_Name:={name}',
-                   f"Segment{i}_Color:={' '.join(f'{c / 255:.6g}' for c in rgb[:3])}",
-                   f'Segment{i}_LabelValue:={value}', f'Segment{i}_Layer:=0', f'Segment{i}_Extent:={extent}',
-                   f'Segment{i}_NameAutoGenerated:=0', f'Segment{i}_ColorAutoGenerated:=0']
-    with open(path, 'wb') as f:
-        f.write(('\n'.join(header) + '\n\n').encode())
-        f.write(gzip.compress(crop.astype(crop.dtype.newbyteorder('<')).tobytes(order='F')))
-    return True
-
-
-def region_hierarchy(csv_file=None):
-    """
-    label -> (folder path, segmentation name) from the vascular_All csv (labels of All_lab_*) :
-    one segmentation per region (targetReg_Name), the GM split in one segmentation per lobe (Lobes_Name)
-        GM          -> ('GM',), 'GM_frontal' ...  (GM_hippo, GM_Amyg, GM_other)
-        other region -> (), 'WM' ...
-    """
-    import pandas as pd
-    df = pd.read_csv(csv_file or os.path.join(CODE_DIR, 'vascular_All_label_remaps.csv'))
-    hier = {}
-    for _, row in df[df.label > 0].iterrows():
-        region = row.targetReg_Name
-        if region == 'GM':
-            lobe = row.Lobes_Name if isinstance(row.Lobes_Name, str) and row.Lobes_Name != 'background' else 'X_other'
-            hier[int(row.label)] = (('GM',), 'GM_' + lobe.split('_', 1)[1])
-        else:
-            hier[int(row.label)] = ((), region)
-    return hier
-
-
-def write_region_segmentations(fall, out_dir, prefix, colors=None, visible_folders=('GM',)):
-    """
-    Segmentations of the regrouped map All_lab_* (one .seg.nrrd per region / GM lobe), in out_dir.
-    Return the list of (file, node name, folder path, visible) for write_mrml.
-    """
-    import nibabel as nib
-    import numpy as np
-    colors = name_colors() if colors is None else colors
-    names = {v: n for v, n, _ in read_ctbl(os.path.join(CODE_DIR, CTBL_ALL_LAB))}
-    hier = region_hierarchy()
-    img = nib.load(fall)
-    data = np.asarray(img.dataobj)
-    present = set(np.unique(data).tolist()) - {0}
-    groups = {}
-    for value in sorted(present):
-        if value not in hier:
-            print(f'WARNING label {value} of {os.path.basename(fall)} not in the label table')
-            continue
-        folders, sname = hier[value]
-        name = names.get(value, str(value))
-        groups.setdefault((folders, sname), []).append((value, name, colors.get(name) or _fallback_color(name)))
-    segs = []
-    for (folders, sname), segments in groups.items():
-        fseg = os.path.join(out_dir, f'{prefix}{sname}.seg.nrrd')
-        if write_seg_nrrd(fseg, data, img.affine, segments):
-            visible = bool(folders) and folders[0] in visible_folders or sname in visible_folders
-            segs.append((fseg, sname, ('Regions',) + folders, visible))
-    order = {'GM': 0, 'WM': 1, 'deep_nuclei': 2, 'Thal': 3, 'Cereb': 4, 'CSF': 5, 'Lesion': 6, 'Skull': 7, 'Head': 8}
-    segs.sort(key=lambda s: (order.get(s[1].split('_')[0] if s[1].startswith('GM_') else s[1], 9), s[1]))
-    return segs
-
-
-# ============================================================================
 # Scenes of a prediction
 # ============================================================================
 def _nii(f):
@@ -345,14 +241,25 @@ def _nii(f):
     return None
 
 
-def write_scenes(input_files, output_files, region_dirs=(), scene_dir=None, segmentations=True):
+def _region_of(region_dir):
+    """region (folder) of a sub-region output folder : pred_reg_GM_allen_P4 -> GM, pred_Lesion_P2 -> Lesion"""
+    name = os.path.basename(os.path.normpath(region_dir)).removeprefix('pred_').removeprefix('reg_')
+    for region in ('deep_nuclei', 'GM', 'WM', 'CSF', 'Cereb', 'Thal', 'Head', 'Skull', 'Lesion'):
+        if name.startswith(region):
+            return region
+    return name.split('_')[0]
+
+
+REGION_ORDER = ('GM', 'WM', 'deep_nuclei', 'Thal', 'Cereb', 'CSF', 'Lesion', 'Skull', 'Head')
+
+
+def write_scenes(input_files, output_files, region_dirs=(), scene_dir=None, visible_regions=('GM',)):
     """
-    segmentations : with All_lab_* (--regroup_regions), add the 3D segmentations of the regions (one .seg.nrrd per
-                    region, GM split per lobe), in folders (Regions > GM > GM_frontal ...)
-    input_files  : input images
-    output_files : tissue predictions (same order), WITHOUT extension
-    region_dirs  : sub-region output folders (pred_reg_*) to add to the scenes
-    scene_dir    : default <output folder>/slicer_scene
+    input_files     : input images
+    output_files    : tissue predictions (same order), WITHOUT extension
+    region_dirs     : sub-region output folders (pred_reg_*, pred_Lesion_*) for the all_region scene
+    scene_dir       : default <output folder>/slicer_scene
+    visible_regions : regions shown at start in the all_region scene (the others : one click on their eye)
     Return the list of the written scenes
     """
     if not output_files:
@@ -375,6 +282,8 @@ def write_scenes(input_files, output_files, region_dirs=(), scene_dir=None, segm
         print(f'WARNING no dataset.json in {pred_dir}, model 4 tissue colors used for the tissue prediction')
         shutil.copyfile(os.path.join(CODE_DIR, CTBL_TISSUE), ctbl_tissue)
 
+    region_dirs = sorted(region_dirs, key=lambda d: (REGION_ORDER.index(_region_of(d))
+                                                      if _region_of(d) in REGION_ORDER else 99, d))
     region_ctbl = {}
     for rdir in region_dirs:
         labels = _dataset_labels(rdir)
@@ -394,31 +303,31 @@ def write_scenes(input_files, output_files, region_dirs=(), scene_dir=None, segm
             continue
         name = os.path.basename(fout)
         name_out = name.removeprefix('pred_')  # same naming as regroup_regions
-        labelmaps = []
+
+        # scene 1 : regrouped map All_lab_* (segmentation) + label maps
         fall = _nii(os.path.join(pred_dir, 'All_lab_' + name_out))
         if fall:
-            labelmaps.append((fall, 'All_lab', ctbl_all))
-        for lobe in ('Lobes_GMAllen_', 'Lobes_GMAssN_'):
-            flobe = _nii(os.path.join(pred_dir, lobe + name_out))
-            if flobe:
-                labelmaps.append((flobe, lobe.rstrip('_'), ctbl_lobes))
-        shown = 0 if fall else len(labelmaps)
-        labelmaps.append((ftissue, 'tissue', ctbl_tissue))
+            labelmaps = [(fall, 'All_lab', ctbl_all)]
+            for lobe in ('Lobes_GMAllen_', 'Lobes_GMAssN_'):
+                flobe = _nii(os.path.join(pred_dir, lobe + name_out))
+                if flobe:
+                    labelmaps.append((flobe, lobe.rstrip('_'), ctbl_lobes))
+            scene = os.path.join(scene_dir, name + '.mrml')
+            write_mrml(scene, fin, labelmaps, segmentations=[(fall, 'All_lab_seg', ctbl_all, (), True)],
+                       subject=name)
+            print(f'saving {scene}')
+            scenes.append(scene)
+
+        # scene 2 : all_region, the tissue prediction and the sub-region predictions (cropped volumes)
+        segs = [(ftissue, 'tissue', ctbl_tissue, (), False)]
         for rdir in region_dirs:
             freg = _nii(os.path.join(rdir, name))
             if freg:
+                region = _region_of(rdir)
                 rname = os.path.basename(os.path.normpath(rdir)).removeprefix('pred_')
-                labelmaps.append((freg, rname, region_ctbl[rdir]))
-
-        segs = []
-        if segmentations and fall:
-            seg_dir = os.path.join(scene_dir, name + '_seg')
-            os.makedirs(seg_dir, exist_ok=True)
-            segs = write_region_segmentations(fall, seg_dir, '', colors)
-            if segs:  # region outlines in the slice views : the All_lab label map is not shown at start (1 click away)
-                shown = None
-        scene = os.path.join(scene_dir, name + '.mrml')
-        write_mrml(scene, fin, labelmaps, shown=shown, segmentations=segs, subject=name)
+                segs.append((freg, rname, region_ctbl[rdir], ('Regions', region), region in visible_regions))
+        scene = os.path.join(scene_dir, name + '_all_region.mrml')
+        write_mrml(scene, fin, [(ftissue, 'tissue', ctbl_tissue)], segmentations=segs, subject=name)
         print(f'saving {scene}')
         scenes.append(scene)
     return scenes

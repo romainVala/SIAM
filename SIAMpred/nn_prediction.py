@@ -839,8 +839,8 @@ def nn_predict(
         if True (option --regroup_regions), regroup_regions is run at the end of the prediction
         (only for models with sub-regions)
     do_slicer_scene :
-        if True (option --slicer_scene), one 3D Slicer scene per input file is written at the end of the prediction
-        (after regroup_regions), in the sub-folder slicer_scene of the output folder
+        if True (option --slicer_scene), 3D Slicer scenes are written at the end of the prediction (after
+        regroup_regions), in the sub-folder slicer_scene of the output folder (see SIAMpred/slicer_scene.py)
     save_highres :
         also save the predictions at the resolution of the final tissue model (prefix r05_, r075_ ...)
         for the final tissue model and the region models at the same resolution
@@ -984,9 +984,9 @@ def slicer_scenes(
         lowres: bool = False,
 ):
     """
-    One 3D Slicer scene (.mrml) per input file, in <output folder>/slicer_scene (see SIAMpred/slicer_scene.py) :
-    input image + All_lab_* (if regrouped), lobe maps, tissue prediction and the sub-region predictions of the
-    -r regions, each with its color table. Nothing is predicted : the scenes only refer to the existing outputs.
+    3D Slicer scenes (.mrml) in <output folder>/slicer_scene (see SIAMpred/slicer_scene.py), per input file :
+    <name>_all_region.mrml (tissue + sub-region predictions of the -r regions as segmentations, in folders) and,
+    if regrouped, <name>.mrml (All_lab_*). Nothing is predicted : the scenes only refer to the existing outputs.
     """
     from SIAMpred.slicer_scene import write_scenes
     # download=False : only the output prefix and the model type are needed
