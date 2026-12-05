@@ -276,7 +276,7 @@ def _visible(seg):
 def update_surfaces(*args):
     for seg in slicer.util.getNodesByClass('vtkMRMLSegmentationNode'):
         if _visible(seg) and not seg.GetSegmentation().ContainsRepresentation('Closed surface'):
-            print(f'computing the 3D surfaces of {seg.GetName()}')
+            print(f"computing the 3D surfaces of {seg.GetAttribute('SIAM_region') or seg.GetName()}")
             slicer.app.setOverrideCursor(qt.Qt.WaitCursor)
             try:
                 seg.CreateClosedSurfaceRepresentation()
@@ -314,6 +314,8 @@ def split_left_right(seg):
     else:
         parent = region_folder
     dn = seg.GetDisplayNode()
+    shown = []
+    src_modifying = src.StartModify()
     for side, sids in by_side.items():
         new = slicer.mrmlScene.AddNewNodeByClass('vtkMRMLSegmentationNode', side)
         new.CreateDefaultDisplayNodes()
@@ -321,14 +323,22 @@ def split_left_right(seg):
         ndn.SetPreferredDisplayRepresentationName3D('Closed surface')
         ndn.SetVisibility2DFill(dn.GetVisibility2DFill())
         ndn.SetVisibility2DOutline(dn.GetVisibility2DOutline())
-        ndn.SetVisibility(dn.GetVisibility())
+        ndn.SetVisibility(False)  # shown after the split (no display update while segments are moved)
+        dst = new.GetSegmentation()
+        was_modifying = dst.StartModify()
         for sid in sids:
-            new.GetSegmentation().CopySegmentFromSegmentation(src, sid, True)  # move
-            segment = new.GetSegmentation().GetSegment(sid)
+            dst.CopySegmentFromSegmentation(src, sid, True)  # move
+            segment = dst.GetSegment(sid)
             for prefix in dict(SIDES)[side]:
                 if segment.GetName().startswith(prefix):
                     segment.SetName(segment.GetName()[len(prefix):])
+        dst.EndModify(was_modifying)
+        new.SetAttribute('SIAM_region', f'{sh.GetItemName(parent)}/{side}')
         sh.SetItemParent(sh.GetItemByDataNode(new), parent)
+        shown.append((ndn, dn.GetVisibility()))
+    src.EndModify(src_modifying)
+    for ndn, vis in shown:
+        ndn.SetVisibility(vis)
     if src.GetNumberOfSegments() == 0:
         slicer.mrmlScene.RemoveNode(seg)
     elif parent != region_folder:
@@ -351,9 +361,13 @@ def main(scenes, split=True):
     for scene in scenes:
         slicer.util.loadScene(os.path.abspath(scene))
     if split:
-        for seg in slicer.util.getNodesByClass('vtkMRMLSegmentationNode'):
-            if seg.GetName().startswith(('reg_', 'Lesion')):
-                split_left_right(seg)
+        slicer.mrmlScene.StartState(slicer.mrmlScene.BatchProcessState)
+        try:
+            for seg in slicer.util.getNodesByClass('vtkMRMLSegmentationNode'):
+                if seg.GetName().startswith(('reg_', 'Lesion')):
+                    split_left_right(seg)
+        finally:
+            slicer.mrmlScene.EndState(slicer.mrmlScene.BatchProcessState)
     update_surfaces()
     observe_display_nodes()
     slicer.mrmlScene.AddObserver(slicer.mrmlScene.NodeAddedEvent, observe_display_nodes)
