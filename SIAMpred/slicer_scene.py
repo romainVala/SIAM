@@ -253,6 +253,7 @@ module). Note : "Slicer <scene>.mrml --python-script ..." would not load the sce
 import os
 import sys
 
+import qt
 import slicer
 import vtk
 
@@ -267,7 +268,7 @@ def update_surfaces(*args):
     for seg in slicer.util.getNodesByClass('vtkMRMLSegmentationNode'):
         if _visible(seg) and not seg.GetSegmentation().ContainsRepresentation('Closed surface'):
             print(f'computing the 3D surfaces of {seg.GetName()}')
-            slicer.app.setOverrideCursor(slicer.qt.Qt.WaitCursor)
+            slicer.app.setOverrideCursor(qt.Qt.WaitCursor)
             try:
                 seg.CreateClosedSurfaceRepresentation()
             finally:
