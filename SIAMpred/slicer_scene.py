@@ -116,6 +116,8 @@ def write_mrml(scene_path, image_file, labelmaps=(), segmentations=(), shown_lab
     image_file    : background (scalar) volume
     labelmaps     : list of (nifti file, node name, color table .ctbl)
     segmentations : list of (nifti label file, node name, color table .ctbl, folder path (tuple of names), visible) :
+                    (visible applies to the folder of the segmentation : the folders without visible segmentation
+                    are hidden, one click on their eye shows them)
                     segmentations read from the nifti (segment names / colors from the color table), shown in 3D and
                     as outlines in the slice views, placed in folders of the subject hierarchy (Data module : the eye
                     of a folder shows / hides all its content)
@@ -173,10 +175,12 @@ def write_mrml(scene_path, image_file, labelmaps=(), segmentations=(), shown_lab
 
     # segmentations, read from the nifti label maps
     seg_ids = []
-    for k, (fnii, nname, ctbl, _, visible) in enumerate(segmentations, start=1):
+    for k, (fnii, nname, ctbl, seg_folders, visible) in enumerate(segmentations, start=1):
         sid, did, nid = (f'vtkMRMLSegmentationStorageNode{k}', f'vtkMRMLSegmentationDisplayNode{k}',
                          f'vtkMRMLSegmentationNode{k}')
         node('SegmentationStorage', id=sid, name=f'SegmentationStorage{k}', fileName=rel(fnii), useCompression='1')
+        # a segmentation in a folder is visible, its folder is hidden instead (one click on the folder eye shows it)
+        visible = visible or bool(seg_folders)
         node('SegmentationDisplay', id=did, name=f'SegmentationDisplay{k}', visibility='true' if visible else 'false',
              visibility2D='true', visibility3D='true', PreferredDisplayRepresentationName2D='Binary labelmap',
              PreferredDisplayRepresentationName3D=preferred_3d, Visibility2DFill='false',
@@ -220,7 +224,10 @@ def write_mrml(scene_path, image_file, labelmaps=(), segmentations=(), shown_lab
                 # folder display node : the folder visibility (eye in the Data module, or
                 # shNode.SetItemDisplayVisibility) applies to all the content of the folder
                 fid = f'vtkMRMLFolderDisplayNode{len(folder_ids) + 1}'
-                node('FolderDisplay', id=fid, name=key[-1], hideFromEditors='false', visibility='true')
+                # folder shown at start if one of its segmentations is asked visible
+                fvis = any(sg[4] and tuple(sg[3][:len(key)]) == key for sg in segmentations)
+                node('FolderDisplay', id=fid, name=key[-1], hideFromEditors='false',
+                     visibility='true' if fvis else 'false')
                 folder_ids[key] = item(parent, dataNode=fid, type='Folder', attributes='Level^Folder|')
             parent = folder_ids[key]
         item(parent, dataNode=nid, type='Segmentations')
