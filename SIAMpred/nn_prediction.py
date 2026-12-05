@@ -1076,7 +1076,7 @@ def regroup_regions(
     print(f'found  {len(fpreds)} predictions and {len(dreg)} region (all predicted)')
 
     region, region_dir = _get_region_names(dreg, name_from_level=1)
-    dir_code = get_parent_path(os.path.realpath(__file__))[0]
+    dir_code = join(get_parent_path(os.path.realpath(__file__))[0], 'labels')  # label tables (csv)
     fall_csv_vasc, fall_csv_allen = gfile(dir_code, '^vascular_All.*csv$')[0], gfile(dir_code, '^allen_All.*csv$')[0]
     dfv = pd.read_csv(fall_csv_vasc)
     dfa = pd.read_csv(fall_csv_allen)

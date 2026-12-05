@@ -12,7 +12,7 @@ Two scenes per input file, in the sub-folder 'slicer_scene' of the output folder
 No image is written : the segmentations are read directly from the nifti predictions (names and colors from their
 color table). The scenes refer to the nifti files with paths relative to the scene folder : keep the output folder
 structure (and the input image location) when moving the results.
-The colors come from the *_colormap1.ctbl files shipped in SIAMpred/, looked up by label name.
+The colors come from the *_colormap1.ctbl files shipped in SIAMpred/labels/, looked up by label name.
 """
 import hashlib
 import json
@@ -20,9 +20,9 @@ import os
 import shutil
 from xml.sax.saxutils import quoteattr
 
-CODE_DIR = os.path.dirname(os.path.realpath(__file__))
+CODE_DIR = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'labels')  # label tables (csv, ctbl)
 SCENE_DIR_NAME = 'slicer_scene'
-CTBL_SUFFIX = '_colormap1.ctbl'  # color tables shipped in SIAMpred/ (Slicer format)
+CTBL_SUFFIX = '_colormap1.ctbl'  # color tables shipped in SIAMpred/labels/ (Slicer format)
 CTBL_ALL_LAB = 'vascular_All_label_remaps' + CTBL_SUFFIX
 CTBL_LOBES = 'vascular_Lobes' + CTBL_SUFFIX
 CTBL_TISSUE = 'tissue_V04' + CTBL_SUFFIX

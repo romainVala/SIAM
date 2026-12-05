@@ -139,7 +139,7 @@ siam-pred -i INPUT -m 4 --lowres -r none -n 1  # very light version : first fold
   (and the input image location) when moving the results. As with `--regroup_regions`, existing predictions are not
   recomputed: rerun the same command with `--slicer_scene` to only write the scenes,
   ex: `siam-pred -i INPUT -m 4 --regroup_regions --slicer_scene`.
-  The colors come from the Slicer color tables `SIAMpred/*_colormap1.ctbl` (looked up by label name).
+  The colors come from the Slicer color tables `SIAMpred/labels/*_colormap1.ctbl` (looked up by label name).
 
 ## Model weights
 
