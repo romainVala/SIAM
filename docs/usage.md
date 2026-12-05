@@ -122,7 +122,7 @@ siam-pred -i INPUT -m 4 --lowres -r none -n 1  # very light version : first fold
   **All the wanted regions must be given with `-r`** (default: all): only the regions of the current command are regrouped,
   even if other region predictions exist in the output folder. Ex: `-r CSF`, then `-r WM --regroup_regions` only regroups WM
   (CSF keeps its tissue label 1) ; use `-r CSF,WM --regroup_regions` instead (CSF is not recomputed).
-- `--slicer_scene` : writes one [3D Slicer](https://www.slicer.org) scene per input file in the sub-folder `slicer_scene`
+- `--slicer_scene` : writes one [3D Slicer](https://www.slicer.org) (tested with 5.12) scene per input file in the sub-folder `slicer_scene`
   of the output folder (`slicer_scene/<prediction name>.mrml`). The scene loads the input image and the predicted label
   maps with their color table : `All_lab_*` (shown by default, with `--regroup_regions`), the lobe maps, the tissue
   prediction (shown when there is no `All_lab_*`) and the sub-region predictions of the `-r` regions.
@@ -132,6 +132,13 @@ siam-pred -i INPUT -m 4 --lowres -r none -n 1  # very light version : first fold
   `--slicer_scene` to only write the scenes, ex: `siam-pred -i INPUT -m 4 --regroup_regions --slicer_scene`.
   The colors come from the Slicer color tables (`.ctbl`) shipped next to the label csv files in `SIAMpred/`
   (generated from the csv files by `scripts/make_slicer_ctbl.py`).
+  With `--regroup_regions`, the scene also contains the regions as 3D segmentations (one `.seg.nrrd` per region in
+  `slicer_scene/<name>_seg/`, the GM split per lobe), shown in the 3D view (layout 3D + 3 slices) and as outlines in
+  the slice views, and organised in folders in the Data module: `<subject> > Regions > GM > GM_frontal ...`,
+  `Regions > WM`, `deep_nuclei`, `Thal`, `Cereb`, `CSF`, `Skull`, `Head`. The GM lobes are shown at start; one click on
+  the eye of a folder or of a region shows / hides it (right click > "Show only" isolates it), hovering a surface or
+  an outline gives the label name. The `All_lab` label map is one click away (eye of `All_lab`) for the filled 2D view.
+  The 3D surfaces are computed when the scene is loaded (~15 s for a 1 mm prediction).
 
 ## Model weights
 

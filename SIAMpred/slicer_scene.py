@@ -6,8 +6,13 @@ One scene per input file, in the sub-folder 'slicer_scene' of the output folder 
 The scene refers to the nifti files with paths relative to the scene folder (no copy of the images) : keep the
 output folder structure (and the input image location) when moving the results.
 
+With All_lab_* (--regroup_regions), the regions are also added as 3D segmentations (slicer_scene/<name>_seg/*.seg.nrrd,
+one per region, the GM split per lobe), in folders of the Data module : <subject> > Regions > GM > GM_frontal ...
+(the eye of a folder shows / hides all its content), GM visible at start, outlines in the slice views.
+
 Label maps of a scene (when they exist) :
-    - the regrouped map All_lab_* (shown by default, --regroup_regions), color table vascular_All_label_remaps.ctbl
+    - the regrouped map All_lab_* (--regroup_regions, shown at start when there is no segmentation),
+      color table vascular_All_label_remaps.ctbl
     - the lobe maps Lobes_GMAllen_* / Lobes_GMAssN_*, color table vascular_Lobes.ctbl
     - the tissue prediction (shown when there is no All_lab_*), color table from its dataset.json
     - the sub-region predictions pred_reg_*/, color tables from their dataset.json
@@ -207,13 +212,17 @@ def write_mrml(scene_path, image_file, labelmaps, shown=0, label_opacity=0.6, se
         for depth in range(len(folders)):
             key = tuple(folders[:depth + 1])
             if key not in folder_ids:
-                folder_ids[key] = item(parent, name=key[-1], type='Folder', attributes='Level^Folder|')
+                # folder display node : the folder visibility (eye in the Data module, or
+                # shNode.SetItemDisplayVisibility) applies to all the content of the folder
+                fid = f'vtkMRMLFolderDisplayNode{len(folder_ids) + 1}'
+                node('FolderDisplay', id=fid, name=key[-1], hideFromEditors='true', visibility='true')
+                folder_ids[key] = item(parent, dataNode=fid, type='Folder', attributes='Level^Folder|')
             parent = folder_ids[key]
         item(parent, dataNode=nid, type='Segmentations')
     lines.append(' <SubjectHierarchy id="vtkMRMLSubjectHierarchyNode1" name="SubjectHierarchy" '
                  'attributes="SubjectHierarchyVersion:2">')
     for iid, parent, atts in items:
-        expanded = 'true' if iid <= subject_item or atts.get('type') == 'Folder' else 'false'
+        expanded = 'true' if iid <= subject_item or atts.get('type') == 'Folder' else 'false'  # segmentations folded
         extra = ' '.join(f'{k}={quoteattr(str(v))}' for k, v in atts.items())
         lines.append(f'  <SubjectHierarchyItem id="{iid}" {extra} parent="{parent}" expanded="{expanded}">'
                      '</SubjectHierarchyItem>')
@@ -406,6 +415,8 @@ def write_scenes(input_files, output_files, region_dirs=(), scene_dir=None, segm
             seg_dir = os.path.join(scene_dir, name + '_seg')
             os.makedirs(seg_dir, exist_ok=True)
             segs = write_region_segmentations(fall, seg_dir, '', colors)
+            if segs:  # region outlines in the slice views : the All_lab label map is not shown at start (1 click away)
+                shown = None
         scene = os.path.join(scene_dir, name + '.mrml')
         write_mrml(scene, fin, labelmaps, shown=shown, segmentations=segs, subject=name)
         print(f'saving {scene}')
