@@ -215,7 +215,7 @@ def write_mrml(scene_path, image_file, labelmaps, shown=0, label_opacity=0.6, se
                 # folder display node : the folder visibility (eye in the Data module, or
                 # shNode.SetItemDisplayVisibility) applies to all the content of the folder
                 fid = f'vtkMRMLFolderDisplayNode{len(folder_ids) + 1}'
-                node('FolderDisplay', id=fid, name=key[-1], hideFromEditors='true', visibility='true')
+                node('FolderDisplay', id=fid, name=key[-1], hideFromEditors='false', visibility='true')
                 folder_ids[key] = item(parent, dataNode=fid, type='Folder', attributes='Level^Folder|')
             parent = folder_ids[key]
         item(parent, dataNode=nid, type='Segmentations')
