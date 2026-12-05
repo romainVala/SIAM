@@ -31,7 +31,8 @@ Output of `siam-pred -h`:
 
 ```
 usage: siam-pred [-h] -i INPUT [-o OUTPUT] [-device DEVICE] [--verbose] [-m MODEL] [-n NB_FOLD] [-r REGION] [--lowres]
-                 [--save_proba] [--regroup_regions] [--zoom ZOOM] [--zoom_highres_only] [-nbworker NBWORKER] [--HR]
+                 [--save_proba] [--regroup_regions] [--slicer_scene] [--zoom ZOOM] [--zoom_highres_only]
+                 [-nbworker NBWORKER] [--HR]
 
 options:
   -h, --help            show this help message and exit
@@ -68,6 +69,12 @@ options:
                         WM --regroup_regions only regroups WM). Tissues without sub-region prediction are set to the
                         first final label of their region : CSF 1, WM 3, Cereb 5, Head 11, GM 39, Thal 239,
                         deep_nuclei 273, Skull 329, Lesion 353
+  --slicer_scene        add this flag to write one 3D Slicer scene (.mrml) per input file, in the sub-folder
+                        slicer_scene of the output folder : the input image and the predicted label maps (All_lab_*
+                        shown by default if --regroup_regions, lobe maps, tissue, sub-regions of -r) with their color
+                        tables (.ctbl). Done at the end of the prediction (existing predictions are not recomputed, so
+                        it can be rerun with the same -i -o -m -r options to only write the scenes). Open with: Slicer
+                        <scene>.mrml (or drag and drop in Slicer)
   --zoom ZOOM           float, default 0 : the voxel size is read from the nifti header. x.x > 0 : the voxel size is
                         the header voxel size * x.x, per axis (!!without reslicing!!), ex: 1.3 enlarges the head by
                         30% (small baby heads), 0.8 shrinks it. -1 : automatic zoom = resolution of the final tissue
@@ -115,6 +122,16 @@ siam-pred -i INPUT -m 4 --lowres -r none -n 1  # very light version : first fold
   **All the wanted regions must be given with `-r`** (default: all): only the regions of the current command are regrouped,
   even if other region predictions exist in the output folder. Ex: `-r CSF`, then `-r WM --regroup_regions` only regroups WM
   (CSF keeps its tissue label 1) ; use `-r CSF,WM --regroup_regions` instead (CSF is not recomputed).
+- `--slicer_scene` : writes one [3D Slicer](https://www.slicer.org) scene per input file in the sub-folder `slicer_scene`
+  of the output folder (`slicer_scene/<prediction name>.mrml`). The scene loads the input image and the predicted label
+  maps with their color table : `All_lab_*` (shown by default, with `--regroup_regions`), the lobe maps, the tissue
+  prediction (shown when there is no `All_lab_*`) and the sub-region predictions of the `-r` regions.
+  Open it with `Slicer slicer_scene/<name>.mrml` (or drag and drop it in Slicer). The images are not copied: the scene
+  uses paths relative to its folder, so keep the output folder structure (and the input image location) when moving
+  the results. As with `--regroup_regions`, existing predictions are not recomputed : rerun the same command with
+  `--slicer_scene` to only write the scenes, ex: `siam-pred -i INPUT -m 4 --regroup_regions --slicer_scene`.
+  The colors come from the Slicer color tables (`.ctbl`) shipped next to the label csv files in `SIAMpred/`
+  (generated from the csv files by `scripts/make_slicer_ctbl.py`).
 
 ## Model weights
 

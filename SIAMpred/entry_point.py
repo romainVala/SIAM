@@ -73,6 +73,14 @@ def main():
                              "Tissues without sub-region prediction are set to the first final label of their region : "
                              "CSF 1, WM 3, Cereb 5, Head 11, GM 39, Thal 239, deep_nuclei 273, Skull 329, Lesion 353")
 
+    parser.add_argument('--slicer_scene', action='store_true', required=False,
+                        help="add this flag to write one 3D Slicer scene (.mrml) per input file, in the sub-folder "
+                             "slicer_scene of the output folder : the input image and the predicted label maps "
+                             "(All_lab_* shown by default if --regroup_regions, lobe maps, tissue, sub-regions of -r) "
+                             "with their color tables (.ctbl). Done at the end of the prediction (existing predictions "
+                             "are not recomputed, so it can be rerun with the same -i -o -m -r options to only write "
+                             "the scenes). Open with: Slicer <scene>.mrml (or drag and drop in Slicer)")
+
     parser.add_argument('--zoom', default=0, type=float, required=False,
                         help="float, default 0 : the voxel size is read from the nifti header. "
                              "x.x > 0 : the voxel size is the header voxel size * x.x, per axis (!!without reslicing!!), "
@@ -146,6 +154,7 @@ def main():
                save_proba = args.save_proba,
                save_highres = args.HR,
                do_merge_regions = args.regroup_regions,
+               do_slicer_scene = args.slicer_scene,
                )
 
 
