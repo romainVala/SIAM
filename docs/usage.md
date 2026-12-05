@@ -31,7 +31,8 @@ Output of `siam-pred -h`:
 
 ```
 usage: siam-pred [-h] -i INPUT [-o OUTPUT] [-device DEVICE] [--verbose] [-m MODEL] [-n NB_FOLD] [-r REGION] [--lowres]
-                 [--save_proba] [--regroup_regions] [--zoom ZOOM] [--zoom_highres_only] [-nbworker NBWORKER] [--HR]
+                 [--save_proba] [--regroup_regions] [--slicer_scene] [--zoom ZOOM] [--zoom_highres_only]
+                 [-nbworker NBWORKER] [--HR]
 
 options:
   -h, --help            show this help message and exit
@@ -68,6 +69,13 @@ options:
                         WM --regroup_regions only regroups WM). Tissues without sub-region prediction are set to the
                         first final label of their region : CSF 1, WM 3, Cereb 5, Head 11, GM 39, Thal 239,
                         deep_nuclei 273, Skull 329, Lesion 353
+  --slicer_scene        add this flag to write 3D Slicer scenes (.mrml) in the sub-folder slicer_scene of the output
+                        folder, two per input file : <name>_all_region.mrml (input image, tissue and sub-region
+                        predictions as segmentations in folders, ex: Regions > GM > reg_GM_allen, reg_GM_vascular)
+                        and, with --regroup_regions, <name>.mrml (input image + All_lab_*). Done at the end of the
+                        prediction (existing predictions are not recomputed, so it can be rerun with the same -i -o -m
+                        -r options to only write the scenes). Open with: Slicer <scene>.mrml (or drag and drop in
+                        Slicer)
   --zoom ZOOM           float, default 0 : the voxel size is read from the nifti header. x.x > 0 : the voxel size is
                         the header voxel size * x.x, per axis (!!without reslicing!!), ex: 1.3 enlarges the head by
                         30% (small baby heads), 0.8 shrinks it. -1 : automatic zoom = resolution of the final tissue
@@ -115,6 +123,31 @@ siam-pred -i INPUT -m 4 --lowres -r none -n 1  # very light version : first fold
   **All the wanted regions must be given with `-r`** (default: all): only the regions of the current command are regrouped,
   even if other region predictions exist in the output folder. Ex: `-r CSF`, then `-r WM --regroup_regions` only regroups WM
   (CSF keeps its tissue label 1) ; use `-r CSF,WM --regroup_regions` instead (CSF is not recomputed).
+- `--slicer_scene` : writes [3D Slicer](https://www.slicer.org) scenes (tested with 5.12) in the sub-folder `slicer_scene`
+  of the output folder, two per input file:
+  - `<prediction name>_all_region.mrml` : the input image with the tissue prediction and each sub-region prediction
+    (the cropped `pred_reg_*` volumes, not the merged values) as segmentations, organised in folders in the Data module:
+    `<subject> > Regions > GM > reg_GM_allen_P4, reg_GM_vascular_P4`, `Regions > WM > reg_WM_vascular_P4` ... so both
+    GM parcellations are in the same view. The GM is shown at start (3D surfaces + outlines in the slice views); one
+    click on the eye of a folder or a region shows / hides it (right click > "Show only" isolates it), hovering a
+    surface or an outline gives the label name.
+  - `<prediction name>.mrml` (with `--regroup_regions`) : the input image with the label maps `All_lab_*` (shown in
+    the slice views), `Lobes_GMAllen_*`, `Lobes_GMAssN_*`, and `All_lab_*` as a segmentation (hidden at start: its 3D
+    surfaces, ~350 segments, take ~2 min).
+
+  Open a scene with its 3D surfaces with the script written next to the scenes (the scene must be given after it):
+  `Slicer --python-script slicer_scene/open_scene.py slicer_scene/<name>_all_region.mrml`. It computes the 3D surfaces
+  of the visible segmentations (~15 s for the two GM), and of the others when they are shown. It also splits each
+  region in one segmentation per side, segments named without their `L_` / `R_` prefix
+  (`Regions > Skull > L > Skull_diploe`, `Regions > GM > reg_GM_allen_P4 > R > superior_frontal_gyrus` ;
+  `--no-split` after the scene to keep one segmentation per region). Opening the `.mrml` alone
+  (`Slicer <scene>.mrml`, or drag and drop) also works, without 3D surfaces until "Show 3D" in the Segmentations module.
+  No image is written: the scenes
+  read the nifti predictions directly, with paths relative to the scene folder, so keep the output folder structure
+  (and the input image location) when moving the results. As with `--regroup_regions`, existing predictions are not
+  recomputed: rerun the same command with `--slicer_scene` to only write the scenes,
+  ex: `siam-pred -i INPUT -m 4 --regroup_regions --slicer_scene`.
+  The colors come from the Slicer color tables `SIAMpred/labels/*_colormap1.ctbl` (looked up by label name).
 
 ## Model weights
 

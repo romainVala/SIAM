@@ -38,5 +38,5 @@ where = ["."]
 include = ["SIAMpred*"]
 
 [tool.setuptools.package-data]
-# label remap tables used by regroup_regions
-SIAMpred = ["*.csv"]
+# label remap tables used by regroup_regions, Slicer color tables used by --slicer_scene
+SIAMpred = ["labels/*.csv", "labels/*.ctbl"]
