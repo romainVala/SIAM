@@ -315,7 +315,7 @@ def split_left_right(seg):
         parent = region_folder
     dn = seg.GetDisplayNode()
     shown = []
-    src_modifying = src.StartModify()
+    src_modifying = seg.StartModify()  # vtkMRMLNode (vtkSegmentation has no StartModify)
     for side, sids in by_side.items():
         new = slicer.mrmlScene.AddNewNodeByClass('vtkMRMLSegmentationNode', side)
         new.CreateDefaultDisplayNodes()
@@ -325,18 +325,18 @@ def split_left_right(seg):
         ndn.SetVisibility2DOutline(dn.GetVisibility2DOutline())
         ndn.SetVisibility(False)  # shown after the split (no display update while segments are moved)
         dst = new.GetSegmentation()
-        was_modifying = dst.StartModify()
+        was_modifying = new.StartModify()
         for sid in sids:
             dst.CopySegmentFromSegmentation(src, sid, True)  # move
             segment = dst.GetSegment(sid)
             for prefix in dict(SIDES)[side]:
                 if segment.GetName().startswith(prefix):
                     segment.SetName(segment.GetName()[len(prefix):])
-        dst.EndModify(was_modifying)
+        new.EndModify(was_modifying)
         new.SetAttribute('SIAM_region', f'{sh.GetItemName(parent)}/{side}')
         sh.SetItemParent(sh.GetItemByDataNode(new), parent)
         shown.append((ndn, dn.GetVisibility()))
-    src.EndModify(src_modifying)
+    seg.EndModify(src_modifying)
     for ndn, vis in shown:
         ndn.SetVisibility(vis)
     if src.GetNumberOfSegments() == 0:
