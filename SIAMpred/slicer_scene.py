@@ -251,11 +251,13 @@ def write_mrml(scene_path, image_file, labelmaps=(), segmentations=(), shown_lab
 OPEN_SCRIPT_NAME = 'open_scene.py'
 OPEN_SCRIPT = '''"""Open SIAM Slicer scenes with their 3D surfaces (written by SIAM --slicer_scene)
 
-    Slicer --python-script open_scene.py <scene>.mrml [<scene2>.mrml ...]
+    Slicer --python-script open_scene.py <scene>.mrml [<scene2>.mrml ...] [--no-split]
 
 The segmentations are read from the nifti predictions (labelmap only) : the 3D surfaces (closed surface) of the visible
 segmentations are computed after loading, and those of the other segmentations when they are shown (eye in the Data
-module). Note : "Slicer <scene>.mrml --python-script ..." would not load the scene, it must be given after the script.
+module). The region segmentations (reg_*) are split in one segmentation per side (L / R), segments named without
+their L_ / R_ prefix : Regions > Skull > L > Skull_diploe ... (--no-split to keep one segmentation per region).
+Note : "Slicer <scene>.mrml --python-script ..." would not load the scene, it must be given after the script.
 """
 import os
 import sys
@@ -282,19 +284,85 @@ def update_surfaces(*args):
                 slicer.app.restoreOverrideCursor()
 
 
-def main(scenes):
-    for scene in scenes:
-        slicer.util.loadScene(os.path.abspath(scene))
-    update_surfaces()
+SIDES = (('L', ('L_', 'L ')), ('R', ('R_', 'R ')))
+
+
+def split_left_right(seg):
+    """
+    Region segmentation (reg_*) -> one segmentation per side, segments named without their L_ / R_ prefix :
+        Regions > Skull > L > Skull_diploe ...   (region with one segmentation)
+        Regions > GM > reg_GM_allen_P4 > L > superior_frontal_gyrus ...   (region with several segmentations)
+    The segments without side prefix stay in the original segmentation.
+    """
+    sh = slicer.mrmlScene.GetSubjectHierarchyNode()
+    src = seg.GetSegmentation()
+    by_side = {}
+    for i in range(src.GetNumberOfSegments()):
+        sid = src.GetNthSegmentID(i)
+        name = src.GetSegment(sid).GetName()
+        for side, prefixes in SIDES:
+            if name.startswith(prefixes):
+                by_side.setdefault(side, []).append(sid)
+    if not by_side:
+        return
+    item = sh.GetItemByDataNode(seg)
+    region_folder = sh.GetItemParent(item)
+    children = vtk.vtkIdList()
+    sh.GetItemChildren(region_folder, children)
+    if children.GetNumberOfIds() > 1:  # several segmentations in the region : one folder per segmentation
+        parent = sh.CreateFolderItem(region_folder, seg.GetName())
+    else:
+        parent = region_folder
+    dn = seg.GetDisplayNode()
+    for side, sids in by_side.items():
+        new = slicer.mrmlScene.AddNewNodeByClass('vtkMRMLSegmentationNode', side)
+        new.CreateDefaultDisplayNodes()
+        ndn = new.GetDisplayNode()
+        ndn.SetPreferredDisplayRepresentationName3D('Closed surface')
+        ndn.SetVisibility2DFill(dn.GetVisibility2DFill())
+        ndn.SetVisibility2DOutline(dn.GetVisibility2DOutline())
+        ndn.SetVisibility(dn.GetVisibility())
+        for sid in sids:
+            new.GetSegmentation().CopySegmentFromSegmentation(src, sid, True)  # move
+            segment = new.GetSegmentation().GetSegment(sid)
+            for prefix in dict(SIDES)[side]:
+                if segment.GetName().startswith(prefix):
+                    segment.SetName(segment.GetName()[len(prefix):])
+        sh.SetItemParent(sh.GetItemByDataNode(new), parent)
+    if src.GetNumberOfSegments() == 0:
+        slicer.mrmlScene.RemoveNode(seg)
+    elif parent != region_folder:
+        sh.SetItemParent(item, parent)
+
+
+_observed = set()
+
+
+def observe_display_nodes(*args):
+    """compute the surfaces when a segmentation or a folder is shown (also for the folders created later)"""
     for cls in ('vtkMRMLSegmentationDisplayNode', 'vtkMRMLFolderDisplayNode'):
         for dn in slicer.util.getNodesByClass(cls):
-            dn.AddObserver(vtk.vtkCommand.ModifiedEvent, update_surfaces)
+            if dn.GetID() not in _observed:
+                _observed.add(dn.GetID())
+                dn.AddObserver(vtk.vtkCommand.ModifiedEvent, update_surfaces)
+
+
+def main(scenes, split=True):
+    for scene in scenes:
+        slicer.util.loadScene(os.path.abspath(scene))
+    if split:
+        for seg in slicer.util.getNodesByClass('vtkMRMLSegmentationNode'):
+            if seg.GetName().startswith(('reg_', 'Lesion')):
+                split_left_right(seg)
+    update_surfaces()
+    observe_display_nodes()
+    slicer.mrmlScene.AddObserver(slicer.mrmlScene.NodeAddedEvent, observe_display_nodes)
     lm = slicer.app.layoutManager()
     if lm and lm.threeDViewCount:
         lm.threeDWidget(0).threeDView().resetFocalPoint()
 
 
-main([a for a in sys.argv[1:] if a.endswith('.mrml')])
+main([a for a in sys.argv[1:] if a.endswith('.mrml')], split='--no-split' not in sys.argv)
 '''
 
 
