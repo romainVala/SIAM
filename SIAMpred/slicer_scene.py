@@ -13,6 +13,13 @@ No image is written : the segmentations are read directly from the nifti predict
 color table). The scenes refer to the nifti files with paths relative to the scene folder : keep the output folder
 structure (and the input image location) when moving the results.
 The colors come from the *_colormap1.ctbl files shipped in SIAMpred/labels/, looked up by label name.
+
+3D surfaces : a segmentation read from a nifti only has its labelmap, Slicer computes the 3D surfaces on demand (button
+"Show 3D" of the Segmentations module). The script slicer_scene/open_scene.py, written next to the scenes, loads a
+scene and computes the surfaces of the visible segmentations, and of the others as soon as they are shown (eye of a
+folder or segmentation in the Data module) :
+    Slicer --python-script slicer_scene/open_scene.py slicer_scene/<name>_all_region.mrml
+(opening the .mrml alone also works, without the 3D surfaces until "Show 3D")
 """
 import hashlib
 import json
@@ -232,6 +239,65 @@ def write_mrml(scene_path, image_file, labelmaps=(), segmentations=(), shown_lab
 
 
 # ============================================================================
+# Script opening a scene in Slicer, with the 3D surfaces
+# ============================================================================
+OPEN_SCRIPT_NAME = 'open_scene.py'
+OPEN_SCRIPT = '''"""Open SIAM Slicer scenes with their 3D surfaces (written by SIAM --slicer_scene)
+
+    Slicer --python-script open_scene.py <scene>.mrml [<scene2>.mrml ...]
+
+The segmentations are read from the nifti predictions (labelmap only) : the 3D surfaces (closed surface) of the visible
+segmentations are computed after loading, and those of the other segmentations when they are shown (eye in the Data
+module). Note : "Slicer <scene>.mrml --python-script ..." would not load the scene, it must be given after the script.
+"""
+import os
+import sys
+
+import slicer
+import vtk
+
+
+def _visible(seg):
+    dn = seg.GetDisplayNode()
+    return bool(dn and dn.GetVisibility() and dn.GetVisibility3D()
+                and slicer.vtkMRMLFolderDisplayNode.GetHierarchyVisibility(seg))
+
+
+def update_surfaces(*args):
+    for seg in slicer.util.getNodesByClass('vtkMRMLSegmentationNode'):
+        if _visible(seg) and not seg.GetSegmentation().ContainsRepresentation('Closed surface'):
+            print(f'computing the 3D surfaces of {seg.GetName()}')
+            slicer.app.setOverrideCursor(slicer.qt.Qt.WaitCursor)
+            try:
+                seg.CreateClosedSurfaceRepresentation()
+            finally:
+                slicer.app.restoreOverrideCursor()
+
+
+def main(scenes):
+    for scene in scenes:
+        slicer.util.loadScene(os.path.abspath(scene))
+    update_surfaces()
+    for cls in ('vtkMRMLSegmentationDisplayNode', 'vtkMRMLFolderDisplayNode'):
+        for dn in slicer.util.getNodesByClass(cls):
+            dn.AddObserver(vtk.vtkCommand.ModifiedEvent, update_surfaces)
+    lm = slicer.app.layoutManager()
+    if lm and lm.threeDViewCount:
+        lm.threeDWidget(0).threeDView().resetFocalPoint()
+
+
+main([a for a in sys.argv[1:] if a.endswith('.mrml')])
+'''
+
+
+def write_open_script(scene_dir):
+    fscript = os.path.join(scene_dir, OPEN_SCRIPT_NAME)
+    with open(fscript, 'w') as f:
+        f.write(OPEN_SCRIPT)
+    return fscript
+
+
+# ============================================================================
 # Scenes of a prediction
 # ============================================================================
 def _nii(f):
@@ -313,8 +379,9 @@ def write_scenes(input_files, output_files, region_dirs=(), scene_dir=None, visi
                 if flobe:
                     labelmaps.append((flobe, lobe.rstrip('_'), ctbl_lobes))
             scene = os.path.join(scene_dir, name + '.mrml')
-            write_mrml(scene, fin, labelmaps, segmentations=[(fall, 'All_lab_seg', ctbl_all, (), True)],
-                       subject=name)
+            # All_lab_seg hidden at start (3D surfaces of ~350 segments : ~2 min), All_lab label map in the slices
+            write_mrml(scene, fin, labelmaps, segmentations=[(fall, 'All_lab_seg', ctbl_all, (), False)],
+                       shown_label=0, subject=name)
             print(f'saving {scene}')
             scenes.append(scene)
 
@@ -327,7 +394,10 @@ def write_scenes(input_files, output_files, region_dirs=(), scene_dir=None, visi
                 rname = os.path.basename(os.path.normpath(rdir)).removeprefix('pred_')
                 segs.append((freg, rname, region_ctbl[rdir], ('Regions', region), region in visible_regions))
         scene = os.path.join(scene_dir, name + '_all_region.mrml')
-        write_mrml(scene, fin, [(ftissue, 'tissue', ctbl_tissue)], segmentations=segs, subject=name)
+        write_mrml(scene, fin, [(ftissue, 'tissue_labelmap', ctbl_tissue)], segmentations=segs, subject=name)
         print(f'saving {scene}')
         scenes.append(scene)
+    if scenes:
+        fscript = write_open_script(scene_dir)
+        print(f'open a scene with its 3D surfaces : Slicer --python-script {fscript} {scenes[-1]}')
     return scenes

@@ -131,10 +131,15 @@ siam-pred -i INPUT -m 4 --lowres -r none -n 1  # very light version : first fold
     GM parcellations are in the same view. The GM is shown at start (3D surfaces + outlines in the slice views); one
     click on the eye of a folder or a region shows / hides it (right click > "Show only" isolates it), hovering a
     surface or an outline gives the label name.
-  - `<prediction name>.mrml` (with `--regroup_regions`) : the input image with the regrouped map `All_lab_*` as a
-    segmentation, plus the label maps `All_lab_*`, `Lobes_GMAllen_*`, `Lobes_GMAssN_*`.
+  - `<prediction name>.mrml` (with `--regroup_regions`) : the input image with the label maps `All_lab_*` (shown in
+    the slice views), `Lobes_GMAllen_*`, `Lobes_GMAssN_*`, and `All_lab_*` as a segmentation (hidden at start: its 3D
+    surfaces, ~350 segments, take ~2 min).
 
-  Open a scene with `Slicer slicer_scene/<name>.mrml` (or drag and drop it in Slicer). No image is written: the scenes
+  Open a scene with its 3D surfaces with the script written next to the scenes (the scene must be given after it):
+  `Slicer --python-script slicer_scene/open_scene.py slicer_scene/<name>_all_region.mrml`. It computes the 3D surfaces
+  of the visible segmentations (~15 s for the two GM), and of the others when they are shown. Opening the `.mrml` alone
+  (`Slicer <scene>.mrml`, or drag and drop) also works, without 3D surfaces until "Show 3D" in the Segmentations module.
+  No image is written: the scenes
   read the nifti predictions directly, with paths relative to the scene folder, so keep the output folder structure
   (and the input image location) when moving the results. As with `--regroup_regions`, existing predictions are not
   recomputed: rerun the same command with `--slicer_scene` to only write the scenes,
