@@ -303,9 +303,11 @@ def update_surfaces(*args):
         if _visible(seg) and not seg.GetSegmentation().ContainsRepresentation('Closed surface'):
             print(f"computing the 3D surfaces of {seg.GetAttribute('SIAM_region') or seg.GetName()}")
             slicer.app.setOverrideCursor(qt.Qt.WaitCursor)
+            slicer.app.pauseRender()  # no 3D redraw after each surface
             try:
                 seg.CreateClosedSurfaceRepresentation()
             finally:
+                slicer.app.resumeRender()
                 slicer.app.restoreOverrideCursor()
 
 
@@ -344,6 +346,15 @@ def _move_segments(seg, sids, name, parent, side, label):
     return ndn
 
 
+_EMPTIED = []
+
+
+def _set_visibility(item, visible):
+    """visibility of a subject hierarchy item (a folder created by CreateFolderItem has no folder display node yet)"""
+    ph = slicer.qSlicerSubjectHierarchyPluginHandler.instance()
+    ph.getOwnerPluginForSubjectHierarchyItem(item).setDisplayVisibility(item, int(bool(visible)))
+
+
 def _child_folder(parent, name, visible=True):
     """folder name under the subject hierarchy item parent (created if needed)"""
     sh = slicer.mrmlScene.GetSubjectHierarchyNode()
@@ -351,7 +362,7 @@ def _child_folder(parent, name, visible=True):
     if not item:
         item = sh.CreateFolderItem(parent, name)
         if not visible:
-            sh.SetItemDisplayVisibility(item, False)
+            _set_visibility(item, False)
     return item
 
 
@@ -423,7 +434,7 @@ def split_left_right(seg, groups=None):
     for ndn, visible in shown:
         ndn.SetVisibility(visible)
     if src.GetNumberOfSegments() == 0:
-        slicer.mrmlScene.RemoveNode(seg)
+        _EMPTIED.append(seg)  # removed after all the splits (the number of segmentations of a region is still right)
 
 
 def remove_empty_folders(root):
@@ -465,7 +476,7 @@ def show_regions(show):
                 name = sh.GetItemName(item)
                 if top == root and name in dict(SIDES):
                     continue
-                sh.SetItemDisplayVisibility(item, 'all' in show or name in show)
+                _set_visibility(item, 'all' in show or name in show)
     for seg in slicer.util.getNodesByClass('vtkMRMLSegmentationNode'):
         if seg.GetName() in ('tissue', 'All_lab_seg') and seg.GetDisplayNode():
             seg.GetDisplayNode().SetVisibility(seg.GetName() in show)
@@ -503,6 +514,8 @@ def main(scenes, split=True, show=None):
             for seg in slicer.util.getNodesByClass('vtkMRMLSegmentationNode'):
                 if seg.GetName().startswith(('reg_', 'Lesion')):
                     split_left_right(seg, groups)
+            for seg in _EMPTIED:
+                slicer.mrmlScene.RemoveNode(seg)
             for root in _items_named('Regions'):
                 remove_empty_folders(root)
         finally:
