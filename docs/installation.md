@@ -4,7 +4,7 @@
 
 ## Requirements
 
-- Python >= 3.11 (required by nnU-Net >= 2.9; the python dependencies, torch, nnunetv2, torchio ..., are installed by pip)
+- Python >= 3.10 (the python dependencies, torch, nnunetv2, torchio ..., are installed by pip)
 - nnU-Net (`nnunetv2`) >= 2.9 for model 4: its weights are `.safetensors` files, that older nnU-Net versions
   (2.8.1 and before, the latest on PyPI) cannot read. See [nnU-Net version](#nnu-net-version)
 - a GPU with more than 12 GB of memory is recommended; CPU works but is much slower (see [Memory needs](#memory-needs))
@@ -18,7 +18,7 @@
    git clone https://github.com/romainVala/SIAM
    cd SIAM
    ```
-2. Create a fresh environment with python >= 3.11 and install SIAM in it (pick one).
+2. Create a fresh environment with python >= 3.10 and install SIAM in it (pick one).
    A new environment avoids mixing with an older nnunetv2 already installed elsewhere.
 
    **conda**
@@ -27,7 +27,7 @@
    conda activate siam
    pip install -e .
    ```
-   **venv** (needs a python >= 3.11 on the machine, check with `python3 --version`)
+   **venv** (needs a python >= 3.10 on the machine, check with `python3 --version`)
    ```bash
    python3.12 -m venv ~/venvs/siam
    source ~/venvs/siam/bin/activate
@@ -54,7 +54,7 @@
 
 The model 4 (v0.4) weights are stored as `.safetensors` checkpoints, which are only read by nnU-Net >= 2.9.
 nnU-Net 2.9 is not on PyPI yet, so `pyproject.toml` (and the `Dockerfile`) install a pinned commit of the
-nnU-Net master, which requires python >= 3.11. Model 3 (`-m 0`, `.pth` checkpoints) works with any nnU-Net >= 2.5.1.
+nnU-Net master (the last one that still supports python 3.10, newer ones need python >= 3.11). Model 3 (`-m 0`, `.pth` checkpoints) works with any nnU-Net >= 2.5.1.
 
 With an older nnunetv2 already installed in the environment, model 4 stops with an error message that gives the
 upgrade command.
