@@ -26,7 +26,7 @@ from SIAMpred.paths import get_model_path_and_fold, addprefixtofilenames, get_pa
 # nnU-Net that reads .safetensors checkpoints (the v0.4 weights, model 4). 2.9 is not on PyPI yet : same pinned
 # commit of the nnU-Net master as in pyproject.toml and the Dockerfile
 NNUNET_SAFETENSORS_INSTALL = \
-    'pip install "nnunetv2 @ https://github.com/MIC-DKFZ/nnUNet/archive/b2fa9fc500d2801c90074ec35859d871e7bea042.tar.gz"'
+    'pip install "nnunetv2 @ https://github.com/MIC-DKFZ/nnUNet/archive/9920db74331c3a8a6813357c9ba4fde5e5104998.tar.gz"'
 
 SEG_EXT = '.nii.gz'  # extension of everything written by nnUNet / intermediate files
 # nnUNet readers sharing the same axis convention: array (c, z, y, x), spacing (z, y, x)

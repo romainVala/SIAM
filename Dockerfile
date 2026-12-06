@@ -45,7 +45,7 @@ RUN pip install --upgrade pip setuptools wheel \
 # load. 2.9 is not on PyPI yet, so take a pinned commit of the GitHub master.
 # Same pinned commit as in pyproject.toml (keep both in sync). Once 2.9 is released,
 # switch both to "nnunetv2>=2.9"
-ARG NNUNET_SPEC="nnunetv2 @ https://github.com/MIC-DKFZ/nnUNet/archive/b2fa9fc500d2801c90074ec35859d871e7bea042.tar.gz"
+ARG NNUNET_SPEC="nnunetv2 @ https://github.com/MIC-DKFZ/nnUNet/archive/9920db74331c3a8a6813357c9ba4fde5e5104998.tar.gz"
 RUN pip install "${NNUNET_SPEC}"
 
 # the rest of the dependencies (torchio, ...) then the package itself
