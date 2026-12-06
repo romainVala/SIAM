@@ -4,7 +4,7 @@
 
 ## Requirements
 
-- Python >= 3.10 (the python dependencies, torch, nnunetv2, torchio ..., are installed by pip)
+- Python >= 3.11 (required by nnU-Net >= 2.9; the python dependencies, torch, nnunetv2, torchio ..., are installed by pip)
 - nnU-Net (`nnunetv2`) >= 2.9 for model 4: its weights are `.safetensors` files, that older nnU-Net versions
   (2.8.1 and before, the latest on PyPI) cannot read. See [nnU-Net version](#nnu-net-version)
 - a GPU with more than 12 GB of memory is recommended; CPU works but is much slower (see [Memory needs](#memory-needs))
@@ -16,16 +16,36 @@
 1. Clone this repository:
    ```bash
    git clone https://github.com/romainVala/SIAM
+   cd SIAM
    ```
-2. Go into the repository (the folder with the pyproject.toml file) and install:
-   optionally create a conda env before the following commande 
-   ```
+2. Create a fresh environment with python >= 3.11 and install SIAM in it (pick one).
+   A new environment avoids mixing with an older nnunetv2 already installed elsewhere.
+
+   **conda**
+   ```bash
+   conda create -n siam python=3.12 -y
+   conda activate siam
    pip install -e .
    ```
-   when testing on windows, I had to remove the -e flag ... (no idea why)
+   **venv** (needs a python >= 3.11 on the machine, check with `python3 --version`)
+   ```bash
+   python3.12 -m venv ~/venvs/siam
+   source ~/venvs/siam/bin/activate
+   pip install -e .
+   ```
+   **uv** (fast, can download python itself)
+   ```bash
+   uv venv --python 3.12 ~/venvs/siam
+   source ~/venvs/siam/bin/activate
+   uv pip install -e .
+   ```
+   On a GPU machine, if the default torch wheel does not match your CUDA driver, first install torch from the
+   [PyTorch index](https://pytorch.org/get-started/locally/), for instance
+   `pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126`, then `pip install -e .`.
 
-   This also installs the right nnU-Net version (a pinned commit of the nnU-Net GitHub master, see
+   `pip install -e .` also installs the right nnU-Net version (a pinned commit of the nnU-Net GitHub master, see
    [nnU-Net version](#nnu-net-version)), replacing an older nnunetv2 already installed in the environment.
+   When testing on windows, I had to remove the -e flag ... (no idea why)
 
 3. The model weights are downloaded the first time you run a prediction, see [Model weights](usage.md#model-weights)
    (download location, shared install with `SIAM_MODEL_DIR`).
@@ -34,7 +54,7 @@
 
 The model 4 (v0.4) weights are stored as `.safetensors` checkpoints, which are only read by nnU-Net >= 2.9.
 nnU-Net 2.9 is not on PyPI yet, so `pyproject.toml` (and the `Dockerfile`) install a pinned commit of the
-nnU-Net master. Model 3 (`-m 0`, `.pth` checkpoints) works with any nnU-Net >= 2.5.1.
+nnU-Net master, which requires python >= 3.11. Model 3 (`-m 0`, `.pth` checkpoints) works with any nnU-Net >= 2.5.1.
 
 With an older nnunetv2 already installed in the environment, model 4 stops with an error message that gives the
 upgrade command.
