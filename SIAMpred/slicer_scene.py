@@ -308,6 +308,7 @@ def update_surfaces(*args):
 
 SIDES = (('L', ('L_', 'L ')), ('R', ('R_', 'R ')))
 GROUPS_FILE = '%GROUPS_FILE%'
+GROUP_ORDER = ('frontal', 'temporal', 'parietal', 'occipital', 'insular', 'limbic', 'hippo', 'Amyg')
 
 
 def _strip_side(name, side):
@@ -376,13 +377,15 @@ def split_left_right(seg, groups=None):
     for side, sids in by_side.items():
         by_group = {}
         for sid in sids:
-            group = groups.get(_strip_side(src.GetSegment(sid).GetName(), side))
+            # Slicer replaces the _ of the color table names by spaces in the segment names
+            group = groups.get(_strip_side(src.GetSegment(sid).GetName(), side).replace(' ', '_'))
             by_group.setdefault(group, []).append(sid)
         if set(by_group) == {None}:  # no group : one segmentation per side
             shown.append(_move_segments(seg, sids, side, parent, f'{pname}/{side}'))
             continue
         side_folder = sh.CreateFolderItem(parent, side)
-        for group in sorted(by_group, key=lambda g: (g is None, g or '')):
+        for group in sorted(by_group, key=lambda g: (g is None, GROUP_ORDER.index(g) if g in GROUP_ORDER else 99,
+                                                     g or '')):
             gname = group or 'other'
             shown.append(_move_segments(seg, by_group[group], gname, side_folder, f'{pname}/{side}/{gname}'))
     seg.EndModify(seg_modifying)
