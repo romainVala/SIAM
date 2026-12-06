@@ -36,17 +36,8 @@ The model 4 (v0.4) weights are stored as `.safetensors` checkpoints, which are o
 nnU-Net 2.9 is not on PyPI yet, so `pyproject.toml` (and the `Dockerfile`) install a pinned commit of the
 nnU-Net master. Model 3 (`-m 0`, `.pth` checkpoints) works with any nnU-Net >= 2.5.1.
 
-If you install SIAM in an environment that already has an older nnunetv2 (for instance a conda env with
-nnunetv2 2.8.1 from PyPI), model 4 stops with:
-```
-RuntimeError: The model .../ has .safetensors checkpoints, which nnU-Net 2.8.1 (...) cannot read : nnU-Net >= 2.9 is needed
-```
-Upgrade nnU-Net in that environment (or re-run `pip install -e .` from the repository):
-```bash
-pip install "nnunetv2 @ https://github.com/MIC-DKFZ/nnUNet/archive/9920db74331c3a8a6813357c9ba4fde5e5104998.tar.gz"
-python -c "import importlib.metadata as m; print(m.version('nnunetv2'))"   # should print 2.9.0
-```
-If you work with your own clone of nnU-Net (`pip install -e` of nnUNet), update it to the current master instead.
+With an older nnunetv2 already installed in the environment, model 4 stops with an error message that gives the
+upgrade command.
 
 ## Docker or Singularity
 

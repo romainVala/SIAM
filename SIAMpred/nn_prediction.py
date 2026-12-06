@@ -384,7 +384,8 @@ def check_nnunet_can_load(model_folder):
         f'The model {model_folder} has .safetensors checkpoints, which nnU-Net {_nnunet_version()} (installed in '
         f'{sys.prefix}) cannot read : nnU-Net >= 2.9 is needed (model 4 / v0.4 weights).\n'
         f'Upgrade nnU-Net in this environment with :\n    {NNUNET_SAFETENSORS_INSTALL}\n'
-        f'(or reinstall SIAM with "pip install -e ." from the repository, see docs/installation.md)')
+        f'(or reinstall SIAM with "pip install -e ." from the repository).\n'
+        f'If nnU-Net is your own clone (pip install -e of nnUNet), update it to the current master instead.')
 
 
 class nnUNetPredictorSIAM(nnUNetPredictor):
