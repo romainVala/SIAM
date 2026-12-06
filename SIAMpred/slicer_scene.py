@@ -271,13 +271,16 @@ def write_mrml(scene_path, image_file, labelmaps=(), segmentations=(), shown_lab
 OPEN_SCRIPT_NAME = 'open_scene.py'
 OPEN_SCRIPT = '''"""Open SIAM Slicer scenes with their 3D surfaces (written by SIAM --slicer_scene)
 
-    Slicer --python-script open_scene.py <scene>.mrml [<scene2>.mrml ...] [--no-split]
+    Slicer --python-script open_scene.py <scene>.mrml [<scene2>.mrml ...] [--show GM,Skull | all | none] [--no-split]
 
 The segmentations are read from the nifti predictions (labelmap only) : the 3D surfaces (closed surface) of the visible
 segmentations are computed after loading, and those of the other segmentations when they are shown (eye in the Data
-module). The region segmentations (reg_*) are split in one segmentation per side (L / R), segments named without
-their L_ / R_ prefix : Regions > Skull > L > Skull_diploe ..., and for GM one segmentation per lobe :
-Regions > GM > reg_GM_allen_P4 > L > frontal > superior_frontal_gyrus ... (--no-split to keep one segmentation per region).
+module). --show : regions shown at start (default : those of the scene, GM), so the 3D surfaces computed at start ;
+names as in the Data module (GM, WM, Skull, Lesion, tissue ...), 'all' or 'none'.
+The region segmentations (reg_*) are split in one segmentation per side, the side just below Regions (its eye acts on
+all the regions), segments named without their L_ / R_ prefix : Regions > L > Skull > Skull_diploe ..., and for GM one
+segmentation per lobe : Regions > L > GM > reg_GM_allen_P4 > frontal > superior_frontal_gyrus ...
+(--no-split to keep one segmentation per region).
 Note : "Slicer <scene>.mrml --python-script ..." would not load the scene, it must be given after the script.
 """
 import json
@@ -318,10 +321,9 @@ def _strip_side(name, side):
     return name
 
 
-def _move_segments(seg, sids, name, parent, label):
+def _move_segments(seg, sids, name, parent, side, label):
     """move the segments sids of seg in a new segmentation name, child of the subject hierarchy item parent"""
     sh = slicer.mrmlScene.GetSubjectHierarchyNode()
-    side = label.split('/')[1]
     dn = seg.GetDisplayNode()
     new = slicer.mrmlScene.AddNewNodeByClass('vtkMRMLSegmentationNode', name)
     new.CreateDefaultDisplayNodes()
@@ -342,14 +344,31 @@ def _move_segments(seg, sids, name, parent, label):
     return ndn
 
 
+def _child_folder(parent, name, visible=True):
+    """folder name under the subject hierarchy item parent (created if needed)"""
+    sh = slicer.mrmlScene.GetSubjectHierarchyNode()
+    item = sh.GetItemChildWithName(parent, name)
+    if not item:
+        item = sh.CreateFolderItem(parent, name)
+        if not visible:
+            sh.SetItemDisplayVisibility(item, False)
+    return item
+
+
+def _folder_visibility(item):
+    dn = slicer.mrmlScene.GetSubjectHierarchyNode().GetItemDataNode(item)
+    return dn.GetVisibility() if dn else True
+
+
 def split_left_right(seg, groups=None):
     """
-    Region segmentation (reg_*) -> one segmentation per side, segments named without their L_ / R_ prefix :
-        Regions > Skull > L > Skull_diploe ...   (region with one segmentation)
-        Regions > GM > reg_GM_allen_P4 > L > superior_frontal_gyrus ...   (region with several segmentations)
-    groups : {segment name without side prefix : group (lobe)}, the sides with grouped segments get one segmentation
-    per group : Regions > GM > reg_GM_allen_P4 > L (folder) > frontal > superior_frontal_gyrus ...
-    The segments without side prefix stay in the original segmentation.
+    Region segmentation (reg_*) -> one segmentation per side, segments named without their L_ / R_ prefix, the side
+    just below Regions (the eye of a side acts on all the regions) :
+        Regions > L > Skull > Skull_diploe ...   (region with one segmentation)
+        Regions > L > WM > reg_WM_x > ...   (region with several segmentations)
+    groups : {segment name without side prefix : group (lobe)}, the regions with grouped segments get one segmentation
+    per group : Regions > L > GM > reg_GM_allen_P4 > frontal > superior_frontal_gyrus ...
+    The segments without side prefix stay in the original segmentation (Regions > Lesion ...).
     """
     groups = groups or {}
     sh = slicer.mrmlScene.GetSubjectHierarchyNode()
@@ -365,36 +384,91 @@ def split_left_right(seg, groups=None):
         return
     item = sh.GetItemByDataNode(seg)
     region_folder = sh.GetItemParent(item)
+    region = sh.GetItemName(region_folder)
+    regions_root = sh.GetItemParent(region_folder)
+    region_visible = _folder_visibility(region_folder)
     children = vtk.vtkIdList()
     sh.GetItemChildren(region_folder, children)
-    if children.GetNumberOfIds() > 1:  # several segmentations in the region : one folder per segmentation
-        parent = sh.CreateFolderItem(region_folder, seg.GetName())
-    else:
-        parent = region_folder
-    pname = sh.GetItemName(parent)
+    several = children.GetNumberOfIds() > 1  # several segmentations in the region : one level per segmentation
     shown = []
     seg_modifying = seg.StartModify()  # vtkMRMLNode (vtkSegmentation has no StartModify)
-    for side, sids in by_side.items():
+    for side, _ in SIDES:
+        if side not in by_side:
+            continue
+        sids = by_side[side]
         by_group = {}
         for sid in sids:
             # Slicer replaces the _ of the color table names by spaces in the segment names
             group = groups.get(_strip_side(src.GetSegment(sid).GetName(), side).replace(' ', '_'))
             by_group.setdefault(group, []).append(sid)
-        if set(by_group) == {None}:  # no group : one segmentation per side
-            shown.append(_move_segments(seg, sids, side, parent, f'{pname}/{side}'))
+        side_folder = _child_folder(regions_root, side)
+        if set(by_group) == {None}:  # no group : one segmentation (region or segmentation name)
+            if several:
+                parent = _child_folder(side_folder, region, region_visible)
+                name = seg.GetName()
+            else:
+                parent, name = side_folder, region
+            ndn = _move_segments(seg, sids, name, parent, side, f'{side}/{region}' + (f'/{name}' if several else ''))
+            shown.append((ndn, region_visible or several))
             continue
-        side_folder = sh.CreateFolderItem(parent, side)
+        parent = _child_folder(side_folder, region, region_visible)
+        if several:
+            parent = _child_folder(parent, seg.GetName())
         for group in sorted(by_group, key=lambda g: (g is None, GROUP_ORDER.index(g) if g in GROUP_ORDER else 99,
                                                      g or '')):
             gname = group or 'other'
-            shown.append(_move_segments(seg, by_group[group], gname, side_folder, f'{pname}/{side}/{gname}'))
+            label = f'{side}/{region}/' + (f'{seg.GetName()}/' if several else '') + gname
+            shown.append((_move_segments(seg, by_group[group], gname, parent, side, label), True))
     seg.EndModify(seg_modifying)
-    for ndn in shown:
-        ndn.SetVisibility(seg.GetDisplayNode().GetVisibility())
+    for ndn, visible in shown:
+        ndn.SetVisibility(visible)
     if src.GetNumberOfSegments() == 0:
         slicer.mrmlScene.RemoveNode(seg)
-    elif parent != region_folder:
-        sh.SetItemParent(item, parent)
+
+
+def remove_empty_folders(root):
+    """remove the region folders emptied by the split"""
+    sh = slicer.mrmlScene.GetSubjectHierarchyNode()
+    children = vtk.vtkIdList()
+    sh.GetItemChildren(root, children)
+    for i in range(children.GetNumberOfIds()):
+        item = children.GetId(i)
+        if sh.GetItemDataNode(item) is None or sh.GetItemDataNode(item).IsA('vtkMRMLFolderDisplayNode'):
+            remove_empty_folders(item)
+            sub = vtk.vtkIdList()
+            sh.GetItemChildren(item, sub)
+            if sub.GetNumberOfIds() == 0 and sh.GetItemLevel(item) == 'Folder':
+                sh.RemoveItem(item)
+
+
+def _items_named(name):
+    sh = slicer.mrmlScene.GetSubjectHierarchyNode()
+    ids = vtk.vtkIdList()
+    sh.GetItemChildren(sh.GetSceneItemID(), ids, True)
+    return [ids.GetId(i) for i in range(ids.GetNumberOfIds()) if sh.GetItemName(ids.GetId(i)) == name]
+
+
+def show_regions(show):
+    """
+    show : regions shown at start, as written in the Data module (GM, WM, Skull, Lesion, tissue ...), 'all' or 'none'
+    The 3D surfaces are computed only for the shown regions (the others when their eye is clicked)
+    """
+    sh = slicer.mrmlScene.GetSubjectHierarchyNode()
+    show = set(show)
+    for root in _items_named('Regions'):
+        tops = [root] + [i for side, _ in SIDES for i in [sh.GetItemChildWithName(root, side)] if i]
+        for top in tops:
+            children = vtk.vtkIdList()
+            sh.GetItemChildren(top, children)
+            for i in range(children.GetNumberOfIds()):
+                item = children.GetId(i)
+                name = sh.GetItemName(item)
+                if top == root and name in dict(SIDES):
+                    continue
+                sh.SetItemDisplayVisibility(item, 'all' in show or name in show)
+    for seg in slicer.util.getNodesByClass('vtkMRMLSegmentationNode'):
+        if seg.GetName() in ('tissue', 'All_lab_seg') and seg.GetDisplayNode():
+            seg.GetDisplayNode().SetVisibility(seg.GetName() in show)
 
 
 def read_groups(scene):
@@ -418,7 +492,7 @@ def observe_display_nodes(*args):
                 dn.AddObserver(vtk.vtkCommand.ModifiedEvent, update_surfaces)
 
 
-def main(scenes, split=True):
+def main(scenes, split=True, show=None):
     groups = {}
     for scene in scenes:
         slicer.util.loadScene(os.path.abspath(scene))
@@ -429,8 +503,12 @@ def main(scenes, split=True):
             for seg in slicer.util.getNodesByClass('vtkMRMLSegmentationNode'):
                 if seg.GetName().startswith(('reg_', 'Lesion')):
                     split_left_right(seg, groups)
+            for root in _items_named('Regions'):
+                remove_empty_folders(root)
         finally:
             slicer.mrmlScene.EndState(slicer.mrmlScene.BatchProcessState)
+    if show is not None:
+        show_regions(show)
     update_surfaces()
     observe_display_nodes()
     slicer.mrmlScene.AddObserver(slicer.mrmlScene.NodeAddedEvent, observe_display_nodes)
@@ -439,7 +517,16 @@ def main(scenes, split=True):
         lm.threeDWidget(0).threeDView().resetFocalPoint()
 
 
-main([a for a in sys.argv[1:] if a.endswith('.mrml')], split='--no-split' not in sys.argv)
+def _show_arg(argv):
+    for i, a in enumerate(argv):
+        if a.startswith('--show='):
+            return a.split('=', 1)[1].split(',')
+        if a == '--show' and i + 1 < len(argv):
+            return argv[i + 1].split(',')
+    return None
+
+
+main([a for a in sys.argv[1:] if a.endswith('.mrml')], split='--no-split' not in sys.argv, show=_show_arg(sys.argv))
 '''
 
 

@@ -75,12 +75,12 @@ def main():
 
     parser.add_argument('--slicer_scene', action='store_true', required=False,
                         help="add this flag to write 3D Slicer scenes (.mrml) in the sub-folder slicer_scene of the "
-                             "output folder, two per input file : <name>_all_region.mrml (input image, tissue and "
-                             "sub-region predictions as segmentations in folders, ex: Regions > GM > reg_GM_allen, "
-                             "reg_GM_vascular) and, with --regroup_regions, <name>.mrml (input image + All_lab_*). "
-                             "Done at the end of the prediction (existing predictions are not recomputed, so it can "
-                             "be rerun with the same -i -o -m -r options to only write the scenes). "
-                             "Open with: Slicer <scene>.mrml (or drag and drop in Slicer)")
+                             "output folder : <name>_all_region.mrml shows all the predictions (tissue and each "
+                             "sub-region) separately, organised by region and side ; <name>.mrml (with "
+                             "--regroup_regions) shows the merged file All_lab_*. Same label names and colors in both. "
+                             "Existing predictions are not recomputed (rerun with the same options to only write the "
+                             "scenes). Open with: Slicer --python-script slicer_scene/open_scene.py "
+                             "slicer_scene/<scene>.mrml (computes the 3D surfaces)")
 
     parser.add_argument('--zoom', default=0, type=float, required=False,
                         help="float, default 0 : the voxel size is read from the nifti header. "
