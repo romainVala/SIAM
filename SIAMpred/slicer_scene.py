@@ -9,6 +9,7 @@ Two scenes per input file, in the sub-folder 'slicer_scene' of the output folder
         segmentations, in folders of the Data module : <subject> > Regions > GM > reg_GM_allen, reg_GM_vascular ;
         Regions > WM > reg_WM_vascular ... (both GM parcellations in the same view)
     *.ctbl : the color tables used by the scenes
+    segment_groups.json : lobe of each GM label (hierarchy level built by open_scene.py)
 No image is written : the segmentations are read directly from the nifti predictions (names and colors from their
 color table). The scenes refer to the nifti files with paths relative to the scene folder : keep the output folder
 structure (and the input image location) when moving the results.
@@ -36,6 +37,9 @@ CTBL_TISSUE = 'tissue_V04' + CTBL_SUFFIX
 # name -> color lookup order (first file containing the name wins)
 CTBL_NAME_SOURCES = (CTBL_TISSUE, CTBL_ALL_LAB, 'allen_All_label_remaps' + CTBL_SUFFIX, CTBL_LOBES)
 LESION_COLOR = (255, 0, 0)
+# GM label -> lobe (level of the hierarchy under L / R) : column of the csv giving the lobe of each GM label
+GROUP_SOURCES = (('vascular_All_label_remaps.csv', 'Lobes_Name'), ('allen_All_label_remaps.csv', 'Region'))
+GROUPS_FILE = 'segment_groups.json'
 
 
 # ============================================================================
@@ -105,6 +109,22 @@ def _dataset_labels(folder):
 # ============================================================================
 # MRML scene
 # ============================================================================
+def _strip_side(name):
+    return name[2:] if name[:2] in ('L_', 'R_') else name
+
+
+def segment_groups():
+    """{GM label name without L_ / R_ : lobe (frontal, temporal, ...)} from the label csv of SIAMpred/labels"""
+    import csv
+    groups = {}
+    for fcsv, column in GROUP_SOURCES:
+        with open(os.path.join(CODE_DIR, fcsv), newline='') as f:
+            for row in csv.DictReader(f):
+                if row.get('targetReg_Name') == 'GM' and row.get(column) not in (None, '', 'background'):
+                    groups.setdefault(_strip_side(row['Name']), _strip_side(row[column]))
+    return groups
+
+
 def _ref(**roles):
     return ''.join(f'{role}:{node_id};' for role, node_id in roles.items() if node_id)
 
@@ -256,9 +276,11 @@ OPEN_SCRIPT = '''"""Open SIAM Slicer scenes with their 3D surfaces (written by S
 The segmentations are read from the nifti predictions (labelmap only) : the 3D surfaces (closed surface) of the visible
 segmentations are computed after loading, and those of the other segmentations when they are shown (eye in the Data
 module). The region segmentations (reg_*) are split in one segmentation per side (L / R), segments named without
-their L_ / R_ prefix : Regions > Skull > L > Skull_diploe ... (--no-split to keep one segmentation per region).
+their L_ / R_ prefix : Regions > Skull > L > Skull_diploe ..., and for GM one segmentation per lobe :
+Regions > GM > reg_GM_allen_P4 > L > frontal > superior_frontal_gyrus ... (--no-split to keep one segmentation per region).
 Note : "Slicer <scene>.mrml --python-script ..." would not load the scene, it must be given after the script.
 """
+import json
 import os
 import sys
 
@@ -285,15 +307,50 @@ def update_surfaces(*args):
 
 
 SIDES = (('L', ('L_', 'L ')), ('R', ('R_', 'R ')))
+GROUPS_FILE = '%GROUPS_FILE%'
 
 
-def split_left_right(seg):
+def _strip_side(name, side):
+    for prefix in dict(SIDES)[side]:
+        if name.startswith(prefix):
+            return name[len(prefix):]
+    return name
+
+
+def _move_segments(seg, sids, name, parent, label):
+    """move the segments sids of seg in a new segmentation name, child of the subject hierarchy item parent"""
+    sh = slicer.mrmlScene.GetSubjectHierarchyNode()
+    side = label.split('/')[1]
+    dn = seg.GetDisplayNode()
+    new = slicer.mrmlScene.AddNewNodeByClass('vtkMRMLSegmentationNode', name)
+    new.CreateDefaultDisplayNodes()
+    ndn = new.GetDisplayNode()
+    ndn.SetPreferredDisplayRepresentationName3D('Closed surface')
+    ndn.SetVisibility2DFill(dn.GetVisibility2DFill())
+    ndn.SetVisibility2DOutline(dn.GetVisibility2DOutline())
+    ndn.SetVisibility(False)  # shown after the split (no display update while segments are moved)
+    src, dst = seg.GetSegmentation(), new.GetSegmentation()
+    was_modifying = new.StartModify()
+    for sid in sids:
+        dst.CopySegmentFromSegmentation(src, sid, True)  # move
+        segment = dst.GetSegment(sid)
+        segment.SetName(_strip_side(segment.GetName(), side))
+    new.EndModify(was_modifying)
+    new.SetAttribute('SIAM_region', label)
+    sh.SetItemParent(sh.GetItemByDataNode(new), parent)
+    return ndn
+
+
+def split_left_right(seg, groups=None):
     """
     Region segmentation (reg_*) -> one segmentation per side, segments named without their L_ / R_ prefix :
         Regions > Skull > L > Skull_diploe ...   (region with one segmentation)
         Regions > GM > reg_GM_allen_P4 > L > superior_frontal_gyrus ...   (region with several segmentations)
+    groups : {segment name without side prefix : group (lobe)}, the sides with grouped segments get one segmentation
+    per group : Regions > GM > reg_GM_allen_P4 > L (folder) > frontal > superior_frontal_gyrus ...
     The segments without side prefix stay in the original segmentation.
     """
+    groups = groups or {}
     sh = slicer.mrmlScene.GetSubjectHierarchyNode()
     src = seg.GetSegmentation()
     by_side = {}
@@ -313,36 +370,37 @@ def split_left_right(seg):
         parent = sh.CreateFolderItem(region_folder, seg.GetName())
     else:
         parent = region_folder
-    dn = seg.GetDisplayNode()
+    pname = sh.GetItemName(parent)
     shown = []
-    src_modifying = seg.StartModify()  # vtkMRMLNode (vtkSegmentation has no StartModify)
+    seg_modifying = seg.StartModify()  # vtkMRMLNode (vtkSegmentation has no StartModify)
     for side, sids in by_side.items():
-        new = slicer.mrmlScene.AddNewNodeByClass('vtkMRMLSegmentationNode', side)
-        new.CreateDefaultDisplayNodes()
-        ndn = new.GetDisplayNode()
-        ndn.SetPreferredDisplayRepresentationName3D('Closed surface')
-        ndn.SetVisibility2DFill(dn.GetVisibility2DFill())
-        ndn.SetVisibility2DOutline(dn.GetVisibility2DOutline())
-        ndn.SetVisibility(False)  # shown after the split (no display update while segments are moved)
-        dst = new.GetSegmentation()
-        was_modifying = new.StartModify()
+        by_group = {}
         for sid in sids:
-            dst.CopySegmentFromSegmentation(src, sid, True)  # move
-            segment = dst.GetSegment(sid)
-            for prefix in dict(SIDES)[side]:
-                if segment.GetName().startswith(prefix):
-                    segment.SetName(segment.GetName()[len(prefix):])
-        new.EndModify(was_modifying)
-        new.SetAttribute('SIAM_region', f'{sh.GetItemName(parent)}/{side}')
-        sh.SetItemParent(sh.GetItemByDataNode(new), parent)
-        shown.append((ndn, dn.GetVisibility()))
-    seg.EndModify(src_modifying)
-    for ndn, vis in shown:
-        ndn.SetVisibility(vis)
+            group = groups.get(_strip_side(src.GetSegment(sid).GetName(), side))
+            by_group.setdefault(group, []).append(sid)
+        if set(by_group) == {None}:  # no group : one segmentation per side
+            shown.append(_move_segments(seg, sids, side, parent, f'{pname}/{side}'))
+            continue
+        side_folder = sh.CreateFolderItem(parent, side)
+        for group in sorted(by_group, key=lambda g: (g is None, g or '')):
+            gname = group or 'other'
+            shown.append(_move_segments(seg, by_group[group], gname, side_folder, f'{pname}/{side}/{gname}'))
+    seg.EndModify(seg_modifying)
+    for ndn in shown:
+        ndn.SetVisibility(seg.GetDisplayNode().GetVisibility())
     if src.GetNumberOfSegments() == 0:
         slicer.mrmlScene.RemoveNode(seg)
     elif parent != region_folder:
         sh.SetItemParent(item, parent)
+
+
+def read_groups(scene):
+    """segment groups (GM lobes) written by SIAM next to the scene"""
+    fgroups = os.path.join(os.path.dirname(os.path.abspath(scene)), GROUPS_FILE)
+    if not os.path.isfile(fgroups):
+        return {}
+    with open(fgroups) as f:
+        return json.load(f)
 
 
 _observed = set()
@@ -358,14 +416,16 @@ def observe_display_nodes(*args):
 
 
 def main(scenes, split=True):
+    groups = {}
     for scene in scenes:
         slicer.util.loadScene(os.path.abspath(scene))
+        groups.update(read_groups(scene))
     if split:
         slicer.mrmlScene.StartState(slicer.mrmlScene.BatchProcessState)
         try:
             for seg in slicer.util.getNodesByClass('vtkMRMLSegmentationNode'):
                 if seg.GetName().startswith(('reg_', 'Lesion')):
-                    split_left_right(seg)
+                    split_left_right(seg, groups)
         finally:
             slicer.mrmlScene.EndState(slicer.mrmlScene.BatchProcessState)
     update_surfaces()
@@ -383,7 +443,7 @@ main([a for a in sys.argv[1:] if a.endswith('.mrml')], split='--no-split' not in
 def write_open_script(scene_dir):
     fscript = os.path.join(scene_dir, OPEN_SCRIPT_NAME)
     with open(fscript, 'w') as f:
-        f.write(OPEN_SCRIPT)
+        f.write(OPEN_SCRIPT.replace('%GROUPS_FILE%', GROUPS_FILE))
     return fscript
 
 
@@ -488,6 +548,8 @@ def write_scenes(input_files, output_files, region_dirs=(), scene_dir=None, visi
         print(f'saving {scene}')
         scenes.append(scene)
     if scenes:
+        with open(os.path.join(scene_dir, GROUPS_FILE), 'w') as f:
+            json.dump(segment_groups(), f, indent=1, sort_keys=True)
         fscript = write_open_script(scene_dir)
         print(f'open a scene with its 3D surfaces : Slicer --python-script {fscript} {scenes[-1]}')
     return scenes

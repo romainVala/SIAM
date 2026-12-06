@@ -139,7 +139,9 @@ siam-pred -i INPUT -m 4 --lowres -r none -n 1  # very light version : first fold
   `Slicer --python-script slicer_scene/open_scene.py slicer_scene/<name>_all_region.mrml`. It computes the 3D surfaces
   of the visible segmentations (~15 s for the two GM), and of the others when they are shown. It also splits each
   region in one segmentation per side, segments named without their `L_` / `R_` prefix
-  (`Regions > Skull > L > Skull_diploe`, `Regions > GM > reg_GM_allen_P4 > R > superior_frontal_gyrus` ;
+  (`Regions > Skull > L > Skull_diploe`), with one more level for GM, the lobe
+  (`Regions > GM > reg_GM_allen_P4 > R > frontal > superior_frontal_gyrus`, lobes from the label csv, written in
+  `slicer_scene/segment_groups.json`) ;
   `--no-split` after the scene to keep one segmentation per region). Opening the `.mrml` alone
   (`Slicer <scene>.mrml`, or drag and drop) also works, without 3D surfaces until "Show 3D" in the Segmentations module.
   No image is written: the scenes
