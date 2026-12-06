@@ -33,7 +33,7 @@ If usefull, please cite (and may be add a star here)
 
 Quick start:
 ```bash
-pip install -e .            # from the cloned repository
+pip install -e .            # from the cloned repository (installs nnU-Net >= 2.9, needed by model 4)
 siam-pred -i INPUT_FILENAME -m 4
 ```
 

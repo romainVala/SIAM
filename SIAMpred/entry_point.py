@@ -40,7 +40,8 @@ def main():
 
     parser.add_argument('--verbose', action='store_true', required=False,
                         help="Talk to me.")
-    parser.add_argument('-m', '--model', help='Optional: model number : 0 (default, model 3), 1, 2 or 4 (soon the default)'
+    parser.add_argument('-m', '--model', help='Optional: model number : 0 (default, model 3), 1, 2 or 4 (soon the default). '
+                                              'Model 4 needs nnU-Net >= 2.9 (.safetensors weights), see docs/installation.md'
                         ,default=0, type=int, required=False)
     parser.add_argument('-n', '--nb_fold', help='Optional: only the first N folds of each model are used (and downloaded). '
                                                 'Use 1 for a quick prediction. Default is 0 : all the folds'

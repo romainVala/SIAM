@@ -23,6 +23,11 @@ sys.stdout = sys.__stdout__
 from SIAMpred.paths import get_model_path_and_fold, addprefixtofilenames, get_parent_path, gfile, gdir
 
 
+# nnU-Net that reads .safetensors checkpoints (the v0.4 weights, model 4). 2.9 is not on PyPI yet : same pinned
+# commit of the nnU-Net master as in pyproject.toml and the Dockerfile
+NNUNET_SAFETENSORS_INSTALL = \
+    'pip install "nnunetv2 @ https://github.com/MIC-DKFZ/nnUNet/archive/9920db74331c3a8a6813357c9ba4fde5e5104998.tar.gz"'
+
 SEG_EXT = '.nii.gz'  # extension of everything written by nnUNet / intermediate files
 # nnUNet readers sharing the same axis convention: array (c, z, y, x), spacing (z, y, x)
 COMPATIBLE_READERS = ('SimpleITKIO', 'NibabelIO', 'NibabelIOWithReorient')
@@ -346,6 +351,42 @@ def _get_model_spacing(model_folder):
     return _model_spacing_before_transpose(pm, pm.get_configuration(configuration))
 
 
+def _nnunet_version():
+    try:
+        from importlib.metadata import version
+        return version('nnunetv2')
+    except Exception:
+        return 'unknown'
+
+
+def nnunet_reads_safetensors():
+    """True if the installed nnU-Net can load .safetensors checkpoints (nnU-Net >= 2.9). Feature test rather than a
+    version test (a dev install of the nnU-Net master may report any version) : from 2.9 the default checkpoint of
+    initialize_from_trained_model_folder is checkpoint_final.safetensors (with fallback on .pth)"""
+    import inspect
+    try:
+        param = inspect.signature(nnUNetPredictor.initialize_from_trained_model_folder).parameters['checkpoint_name']
+    except (KeyError, TypeError, ValueError):
+        return False
+    return isinstance(param.default, str) and param.default.endswith('.safetensors')
+
+
+def check_nnunet_can_load(model_folder):
+    """Clear error (instead of a FileNotFoundError on checkpoint_final.pth deep inside nnU-Net) when the model has
+    .safetensors checkpoints only and the installed nnU-Net is too old to read them"""
+    if glob.glob(join(model_folder, 'fold_*', 'checkpoint_*.pth')):
+        return
+    if not glob.glob(join(model_folder, 'fold_*', 'checkpoint_*.safetensors')):
+        return
+    if nnunet_reads_safetensors():
+        return
+    raise RuntimeError(
+        f'The model {model_folder} has .safetensors checkpoints, which nnU-Net {_nnunet_version()} (installed in '
+        f'{sys.prefix}) cannot read : nnU-Net >= 2.9 is needed (model 4 / v0.4 weights).\n'
+        f'Upgrade nnU-Net in this environment with :\n    {NNUNET_SAFETENSORS_INSTALL}\n'
+        f'(or reinstall SIAM with "pip install -e ." from the repository, see docs/installation.md)')
+
+
 class nnUNetPredictorSIAM(nnUNetPredictor):
     """
     - force_no_background : label 0 cannot be predicted (sub-regions)
@@ -380,8 +421,9 @@ class nnUNetPredictorSIAM(nnUNetPredictor):
         print(f'model spacing {model_spacing} != high res spacing {self.highres_spacing} : no high res output')
         return None
 
-    def initialize_from_trained_model_folder(self, *args, **kwargs):
-        super().initialize_from_trained_model_folder(*args, **kwargs)
+    def initialize_from_trained_model_folder(self, model_training_output_dir, *args, **kwargs):
+        check_nnunet_can_load(model_training_output_dir)
+        super().initialize_from_trained_model_folder(model_training_output_dir, *args, **kwargs)
         rw_name = self.plans_manager.plans['image_reader_writer']
         if rw_name not in COMPATIBLE_READERS:
             raise ValueError(f'reader {rw_name} : axis convention not checked with CanonicalNiftiIO')

@@ -19,7 +19,10 @@ urls = { "Homepage" = "https://github.com/romainVala" }
 dependencies = [
     "numpy",
     "torch>=2.0.0",
-    "nnunetv2>=2.5.1",
+    # nnU-Net >= 2.9 is needed to read the .safetensors weights of model 4 (v0.4). 2.9 is not on PyPI yet
+    # (latest 2.8.1 cannot read them) : pinned commit of the nnU-Net master, same as the Dockerfile.
+    # Once 2.9 is released, replace by "nnunetv2>=2.9"
+    "nnunetv2 @ https://github.com/MIC-DKFZ/nnUNet/archive/9920db74331c3a8a6813357c9ba4fde5e5104998.tar.gz",
     "pandas",
     "torchio",
     "huggingface_hub"
