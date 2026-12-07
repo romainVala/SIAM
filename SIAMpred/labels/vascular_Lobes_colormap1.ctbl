@@ -1,0 +1,17 @@
+0 background 0 0 0 0
+1 R_frontal 139 176 236 255
+2 L_frontal 74 132 226 255
+3 R_temporal 146 214 146 255
+4 L_temporal 94 194 94 255
+5 R_parietal 244 221 124 255
+6 L_parietal 238 204 56 255
+7 R_occipital 236 139 146 255
+8 L_occipital 226 74 86 255
+9 R_limbic 191 154 229 255
+10 L_limbic 153 93 213 255
+11 R_insular 248 176 116 255
+12 L_insular 244 137 47 255
+13 R_hippo 229 226 79 255
+14 L_hippo 214 210 32 255
+15 R_Amyg 141 255 255 255
+16 L_Amyg 62 255 255 255

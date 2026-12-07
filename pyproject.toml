@@ -3,7 +3,7 @@ name = "siam-pred"
 version = "1.0"
 description = "Tool for brain Segmentation (full Head) "
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"  # nnU-Net >= 2.9 needs python >= 3.11
 license = {text = "Apache-2.0"}
 authors = [
     {name = "Romain Valabregue", email = "romain.valabregue@icm-institute.org"}
@@ -19,7 +19,10 @@ urls = { "Homepage" = "https://github.com/romainVala" }
 dependencies = [
     "numpy",
     "torch>=2.0.0",
-    "nnunetv2>=2.5.1",
+    # nnU-Net >= 2.9 is needed to read the .safetensors weights of model 4 (v0.4). 2.9 is not on PyPI yet
+    # (latest 2.8.1 cannot read them) : pinned commit of the nnU-Net master, same as the Dockerfile.
+    # Once 2.9 is released, replace by "nnunetv2>=2.9"
+    "nnunetv2 @ https://github.com/MIC-DKFZ/nnUNet/archive/9920db74331c3a8a6813357c9ba4fde5e5104998.tar.gz",
     "pandas",
     "torchio",
     "huggingface_hub"
@@ -38,5 +41,5 @@ where = ["."]
 include = ["SIAMpred*"]
 
 [tool.setuptools.package-data]
-# label remap tables used by regroup_regions
-SIAMpred = ["*.csv"]
+# label remap tables used by regroup_regions, Slicer color tables used by --slicer_scene
+SIAMpred = ["labels/*.csv", "labels/*.ctbl"]

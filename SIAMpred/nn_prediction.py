@@ -23,6 +23,11 @@ sys.stdout = sys.__stdout__
 from SIAMpred.paths import get_model_path_and_fold, addprefixtofilenames, get_parent_path, gfile, gdir
 
 
+# nnU-Net that reads .safetensors checkpoints (the v0.4 weights, model 4). 2.9 is not on PyPI yet : same pinned
+# commit of the nnU-Net master as in pyproject.toml and the Dockerfile
+NNUNET_SAFETENSORS_INSTALL = \
+    'pip install "nnunetv2 @ https://github.com/MIC-DKFZ/nnUNet/archive/9920db74331c3a8a6813357c9ba4fde5e5104998.tar.gz"'
+
 SEG_EXT = '.nii.gz'  # extension of everything written by nnUNet / intermediate files
 # nnUNet readers sharing the same axis convention: array (c, z, y, x), spacing (z, y, x)
 COMPATIBLE_READERS = ('SimpleITKIO', 'NibabelIO', 'NibabelIOWithReorient')
@@ -346,6 +351,43 @@ def _get_model_spacing(model_folder):
     return _model_spacing_before_transpose(pm, pm.get_configuration(configuration))
 
 
+def _nnunet_version():
+    try:
+        from importlib.metadata import version
+        return version('nnunetv2')
+    except Exception:
+        return 'unknown'
+
+
+def nnunet_reads_safetensors():
+    """True if the installed nnU-Net can load .safetensors checkpoints (nnU-Net >= 2.9). Feature test rather than a
+    version test (a dev install of the nnU-Net master may report any version) : from 2.9 the default checkpoint of
+    initialize_from_trained_model_folder is checkpoint_final.safetensors (with fallback on .pth)"""
+    import inspect
+    try:
+        param = inspect.signature(nnUNetPredictor.initialize_from_trained_model_folder).parameters['checkpoint_name']
+    except (KeyError, TypeError, ValueError):
+        return False
+    return isinstance(param.default, str) and param.default.endswith('.safetensors')
+
+
+def check_nnunet_can_load(model_folder):
+    """Clear error (instead of a FileNotFoundError on checkpoint_final.pth deep inside nnU-Net) when the model has
+    .safetensors checkpoints only and the installed nnU-Net is too old to read them"""
+    if glob.glob(join(model_folder, 'fold_*', 'checkpoint_*.pth')):
+        return
+    if not glob.glob(join(model_folder, 'fold_*', 'checkpoint_*.safetensors')):
+        return
+    if nnunet_reads_safetensors():
+        return
+    raise RuntimeError(
+        f'The model {model_folder} has .safetensors checkpoints, which nnU-Net {_nnunet_version()} (installed in '
+        f'{sys.prefix}) cannot read : nnU-Net >= 2.9 is needed (model 4 / v0.4 weights).\n'
+        f'Upgrade nnU-Net in this environment with :\n    {NNUNET_SAFETENSORS_INSTALL}\n'
+        f'(or reinstall SIAM with "pip install -e ." from the repository).\n'
+        f'If nnU-Net is your own clone (pip install -e of nnUNet), update it to the current master instead.')
+
+
 class nnUNetPredictorSIAM(nnUNetPredictor):
     """
     - force_no_background : label 0 cannot be predicted (sub-regions)
@@ -380,8 +422,9 @@ class nnUNetPredictorSIAM(nnUNetPredictor):
         print(f'model spacing {model_spacing} != high res spacing {self.highres_spacing} : no high res output')
         return None
 
-    def initialize_from_trained_model_folder(self, *args, **kwargs):
-        super().initialize_from_trained_model_folder(*args, **kwargs)
+    def initialize_from_trained_model_folder(self, model_training_output_dir, *args, **kwargs):
+        check_nnunet_can_load(model_training_output_dir)
+        super().initialize_from_trained_model_folder(model_training_output_dir, *args, **kwargs)
         rw_name = self.plans_manager.plans['image_reader_writer']
         if rw_name not in COMPATIBLE_READERS:
             raise ValueError(f'reader {rw_name} : axis convention not checked with CanonicalNiftiIO')
@@ -815,6 +858,7 @@ def nn_predict(
         save_highres=False,
         zoom_highres_only=False,
         do_merge_regions=False,
+        do_slicer_scene=False,
 ):
     """
     regions : list of region names (ex ['CSF', 'GM_allen', 'WM']), 'all' : all regions, [] : no region
@@ -837,6 +881,9 @@ def nn_predict(
     do_merge_regions :
         if True (option --regroup_regions), regroup_regions is run at the end of the prediction
         (only for models with sub-regions)
+    do_slicer_scene :
+        if True (option --slicer_scene), 3D Slicer scenes are written at the end of the prediction (after
+        regroup_regions), in the sub-folder slicer_scene of the output folder (see SIAMpred/slicer_scene.py)
     save_highres :
         also save the predictions at the resolution of the final tissue model (prefix r05_, r075_ ...)
         for the final tissue model and the region models at the same resolution
@@ -965,8 +1012,44 @@ def nn_predict(
     if do_merge_regions:
         regroup_regions(input_file_or_folder, output_file_or_folder, num_model, regions=regions, lowres=lowres)
 
+    if do_slicer_scene:
+        slicer_scenes(input_file_or_folder, output_file_or_folder, num_model, regions=regions, lowres=lowres)
+
     if io_files.input_is_file:  # otherwise keep the json files in the output folder
         _cleanup_json_files(output_files, out_prefix)
+
+
+def slicer_scenes(
+        input_file_or_folder: str,
+        output_file_or_folder: str,
+        num_model: int = 1,
+        regions='all',
+        lowres: bool = False,
+):
+    """
+    3D Slicer scenes (.mrml) in <output folder>/slicer_scene (see SIAMpred/slicer_scene.py), per input file :
+    <name>_all_region.mrml (tissue + sub-region predictions of the -r regions as segmentations, in folders) and,
+    if regrouped, <name>.mrml (All_lab_*). Nothing is predicted : the scenes only refer to the existing outputs.
+    """
+    from SIAMpred.slicer_scene import write_scenes
+    # download=False : only the output prefix and the model type are needed
+    folder_with_parameter_files, _, out_prefix = get_model_path_and_fold(num_model, regions, lowres=lowres,
+                                                                         download=False)
+    model_type = _get_model_type(folder_with_parameter_files)
+    if not input_file_or_folder.startswith('/'):
+        input_file_or_folder = join(os.path.curdir, input_file_or_folder)
+    io_files = _resolve_input_output(input_file_or_folder, output_file_or_folder, out_prefix,
+                                     LOWRES_SUFFIX if lowres else '')
+    if io_files is None:
+        print(f"no file found in {input_file_or_folder} ... no slicer scene")
+        return []
+    region_dirs = []
+    if model_type in ('subregion', 'cascade_subregion'):
+        pred_dir = os.path.dirname(io_files.output_files[0])
+        # only the region models of this prediction (same selection as regroup_regions)
+        expected = _get_region_names(folder_with_parameter_files[1])[1]
+        region_dirs = [join(pred_dir, d) for d in expected if os.path.isdir(join(pred_dir, d))]
+    return write_scenes(io_files.input_files, io_files.output_files, region_dirs)
 
 
 def _tissue_to_first_final_label(dfv):
@@ -1036,8 +1119,8 @@ def regroup_regions(
     print(f'found  {len(fpreds)} predictions and {len(dreg)} region (all predicted)')
 
     region, region_dir = _get_region_names(dreg, name_from_level=1)
-    dir_code = get_parent_path(os.path.realpath(__file__))[0]
-    fall_csv_vasc, fall_csv_allen = gfile(dir_code, 'vascular_All')[0], gfile(dir_code, 'allen_All')[0]
+    dir_code = join(get_parent_path(os.path.realpath(__file__))[0], 'labels')  # label tables (csv)
+    fall_csv_vasc, fall_csv_allen = gfile(dir_code, '^vascular_All.*csv$')[0], gfile(dir_code, '^allen_All.*csv$')[0]
     dfv = pd.read_csv(fall_csv_vasc)
     dfa = pd.read_csv(fall_csv_allen)
     dicNv = {dfs.Name: dfs.label for _, dfs in dfv.iterrows()}

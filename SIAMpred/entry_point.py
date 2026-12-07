@@ -40,7 +40,8 @@ def main():
 
     parser.add_argument('--verbose', action='store_true', required=False,
                         help="Talk to me.")
-    parser.add_argument('-m', '--model', help='Optional: model number : 0 (default, model 3), 1, 2 or 4 (soon the default)'
+    parser.add_argument('-m', '--model', help='Optional: model number : 0 (default, model 3), 1, 2 or 4 (soon the default). '
+                                              'Model 4 needs nnU-Net >= 2.9 (.safetensors weights), see docs/installation.md'
                         ,default=0, type=int, required=False)
     parser.add_argument('-n', '--nb_fold', help='Optional: only the first N folds of each model are used (and downloaded). '
                                                 'Use 1 for a quick prediction. Default is 0 : all the folds'
@@ -72,6 +73,15 @@ def main():
                              "regions must be given with -r (ex: -r CSF then -r WM --regroup_regions only regroups WM). "
                              "Tissues without sub-region prediction are set to the first final label of their region : "
                              "CSF 1, WM 3, Cereb 5, Head 11, GM 39, Thal 239, deep_nuclei 273, Skull 329, Lesion 353")
+
+    parser.add_argument('--slicer_scene', action='store_true', required=False,
+                        help="add this flag to write 3D Slicer scenes (.mrml) in the sub-folder slicer_scene of the "
+                             "output folder : <name>_all_region.mrml shows all the predictions (tissue and each "
+                             "sub-region) separately, organised by region and side ; <name>.mrml (with "
+                             "--regroup_regions) shows the merged file All_lab_*. Same label names and colors in both. "
+                             "Existing predictions are not recomputed (rerun with the same options to only write the "
+                             "scenes). Open with: Slicer --python-script slicer_scene/open_scene.py "
+                             "slicer_scene/<scene>.mrml (computes the 3D surfaces)")
 
     parser.add_argument('--zoom', default=0, type=float, required=False,
                         help="float, default 0 : the voxel size is read from the nifti header. "
@@ -146,6 +156,7 @@ def main():
                save_proba = args.save_proba,
                save_highres = args.HR,
                do_merge_regions = args.regroup_regions,
+               do_slicer_scene = args.slicer_scene,
                )
 
 

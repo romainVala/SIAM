@@ -1,4 +1,4 @@
-import os, re, json, time
+import os, re, json, time, logging
 import zipfile, tarfile
 from typing import Optional
 
@@ -6,6 +6,10 @@ import requests
 from batchgenerators.utilities.file_and_folder_operations import isfile, join, maybe_mkdir_p
 from tqdm import tqdm
 
+# the HF Hub server asks (X-HF-Warning header, printed by huggingface_hub) to set a HF_TOKEN for every anonymous
+# request : the weights are public, no token is needed, hide this message only (other HF warnings are kept)
+logging.getLogger('huggingface_hub.utils._http').addFilter(
+    lambda record: 'unauthenticated requests to the HF Hub' not in record.getMessage())
 
 
 def install_model_from_zip_file(zip_file: str, folder_with_parameter_files):
