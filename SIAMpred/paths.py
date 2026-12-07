@@ -630,6 +630,11 @@ def get_model_path_and_fold(num_model: int, regions='all', nb_fold=0, lowres=Fal
             res_folder = os.path.join(siam_model_dir, 'Dataset610_3DS_noAugment', 'nnUNetTrainer__nnUNetResEncUNetXLPlans__3d_fullres')
             out_prefix = 'pred_DS610_nnAug3DS'
 
+        elif num_model == 620:
+            res_folder = os.path.join(siam_model_dir, 'Dataset620_2DS_FS_only', 'nnUNetTrainerNoDA__nnUNetResEncUNetXLPlans__3d_fullres')
+            out_prefix = 'pred_DS620_FS_only'
+
+
         elif num_model == 33:
             res_folder = os.path.join(siam_model_dir, '..','insightec_les','results', 'Dataset333_lesionHIFU_T1w', 'nnUNetTrainer__nnUNetResEncUNetLPlans__3d_fullres')
             out_prefix = 'pred33_LesT1'
