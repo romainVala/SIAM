@@ -811,6 +811,7 @@ def _predict_subregions(predictor, region_model_folders, region_folds, input_fil
             ti = tio.ScalarImage(input_files[k])
             il = tio.LabelMap(tissue_seg_files[k] + SEG_EXT)
             ti.load(), il.load()  # read once for all regions
+            il.affine = ti.affine # RRR not sure why there are sometime tiny error on the affine
             highres_tissue_file = None
             if predictor.save_highres and predictor.highres_prefix is not None:
                 highres_tissue_file = _highres_name(tissue_seg_files[k], predictor.highres_prefix) + SEG_EXT
