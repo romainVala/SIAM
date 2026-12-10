@@ -766,7 +766,7 @@ def _prepare_region_case(ti, il, reg, dic_lab, crop_to_mask=True, min_voxels=100
     labels = _region_labels(reg, dic_lab)
     data = il.data > 0 if labels is None else _label_mask(il.data, labels)
     if data.sum() < min_voxels:
-        print(f"Skiping region {reg} because first level mask has less than {min_voxels} voxel")
+        print(f"region {reg} : mask too small ({int(data.sum())} < {min_voxels} voxels), skipping")
         return None
 
     if labels is None:  # Lesion : whole image, second input is the tissue segmentation, no tissue mask
@@ -804,6 +804,7 @@ def _predict_subregions(predictor, region_model_folders, region_folds, input_fil
     # subjects processed by chunks to bound memory (Lesion inputs are whole images)
     for start in range(0, len(input_files), max_subjects_in_memory):
         cases = [[] for _ in region]  # cases[ii] = [(subj_idx, array, siam_stuff), ...]
+        n_small = [0 for _ in region]  # subjects skipped because the region mask is too small
         for k in range(start, min(start + max_subjects_in_memory, len(input_files))):
             todo = [ii for ii in range(len(region))
                     if not os.path.isfile(_region_pred_name(dirout_list[ii], input_files[k], out_prefix) + SEG_EXT)]
@@ -818,12 +819,17 @@ def _predict_subregions(predictor, region_model_folders, region_folds, input_fil
             for ii in todo:
                 case = _prepare_region_case(ti, il, region[ii], dic_lab, crop_to_mask, min_voxels,
                                             highres_tissue_file)
-                if case is not None:
+                if case is None:
+                    n_small[ii] += 1
+                else:
                     cases[ii].append((k, *case))
 
         for ii, (mfolder, efold) in enumerate(zip(region_model_folders, region_folds)):
             if len(cases[ii]) == 0:
-                print(f'region {region[ii]} : nothing to predict (already done or mask too small)')
+                if n_small[ii] == 0:
+                    print(f'region {region[ii]} : nothing to predict (already done)')
+                else:
+                    print(f'region {region[ii]} : nothing to predict (mask too small)')
                 continue
             print(f"predicting subregion {region[ii]} on {len(cases[ii])} subjects")
             predictor.force_no_background = region[ii] != "Lesion"
