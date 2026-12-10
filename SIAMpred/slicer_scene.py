@@ -31,7 +31,9 @@ from xml.sax.saxutils import quoteattr
 CODE_DIR = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'labels')  # label tables (csv, ctbl)
 SCENE_DIR_NAME = 'slicer_scene'
 CTBL_SUFFIX = '_colormap1.ctbl'  # color tables shipped in SIAMpred/labels/ (Slicer format)
-CTBL_ALL_LAB = 'vascular_All_label_remaps' + CTBL_SUFFIX
+ALL_LAB_TABLE = 'vascular_All_label_remaps'  # labels of the regrouped map All_lab_* (GM of AssN)
+ALL_LAB_TABLE_GMALLEN = 'vascular_GMallen_All_label_remaps'  # same, with the GM of GM_allen (no GM_AssN regrouped)
+CTBL_ALL_LAB = ALL_LAB_TABLE + CTBL_SUFFIX
 CTBL_LOBES = 'vascular_Lobes' + CTBL_SUFFIX
 CTBL_TISSUE = 'tissue_V04' + CTBL_SUFFIX
 # name -> color lookup order (first file containing the name wins)
@@ -569,6 +571,19 @@ def _region_of(region_dir):
     return name.split('_')[0]
 
 
+def all_lab_table(region_dirs):
+    """
+    label table (csv / ctbl name in SIAMpred/labels, without extension) of the regrouped map All_lab_* :
+    the GM_allen one if the GM sub-regions regrouped are only from GM_allen, otherwise the vascular one (GM_AssN)
+    region_dirs : sub-region output folders (or their names) of the regrouped regions
+    """
+    names = [os.path.basename(os.path.normpath(d)) for d in region_dirs]
+    gm = [n for n in names if _region_of(n) == 'GM']
+    if gm and all('allen' in n for n in gm):
+        return ALL_LAB_TABLE_GMALLEN
+    return ALL_LAB_TABLE
+
+
 REGION_ORDER = ('GM', 'WM', 'deep_nuclei', 'Thal', 'Cereb', 'CSF', 'Lesion', 'Skull', 'Head')
 
 
@@ -589,8 +604,10 @@ def write_scenes(input_files, output_files, region_dirs=(), scene_dir=None, visi
     colors = name_colors()
 
     # color tables : the shipped ones (All_lab, lobes) copied, the others generated from the dataset.json labels
-    ctbl_all, ctbl_lobes = os.path.join(scene_dir, CTBL_ALL_LAB), os.path.join(scene_dir, CTBL_LOBES)
-    for src, dst in ((CTBL_ALL_LAB, ctbl_all), (CTBL_LOBES, ctbl_lobes)):
+    # (All_lab : the table used by regroup_regions, GM_allen or GM_AssN labels)
+    ctbl_all_name = all_lab_table(region_dirs) + CTBL_SUFFIX
+    ctbl_all, ctbl_lobes = os.path.join(scene_dir, ctbl_all_name), os.path.join(scene_dir, CTBL_LOBES)
+    for src, dst in ((ctbl_all_name, ctbl_all), (CTBL_LOBES, ctbl_lobes)):
         shutil.copyfile(os.path.join(CODE_DIR, src), dst)
 
     ctbl_tissue = os.path.join(scene_dir, 'tissue.ctbl')
