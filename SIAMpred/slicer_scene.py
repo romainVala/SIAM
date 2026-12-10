@@ -32,7 +32,9 @@ CODE_DIR = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'labels')  
 SCENE_DIR_NAME = 'slicer_scene'
 CTBL_SUFFIX = '_colormap1.ctbl'  # color tables shipped in SIAMpred/labels/ (Slicer format)
 ALL_LAB_TABLE = 'vascular_All_label_remaps'  # labels of the regrouped map All_lab_* (GM of AssN)
-ALL_LAB_TABLE_GMALLEN = 'vascular_GMallen_All_label_remaps'  # same order, GM of GM_allen (no GM_AssN regrouped)
+# labels of All_lab_Allen_* : same order as ALL_LAB_TABLE, the AssN GM (39-138) replaced by the GM_allen GM (39-144),
+# the next labels shifted by +6 (allen_All_label_remaps is the table of the training labels, other parcellation)
+ALL_LAB_TABLE_GMALLEN = 'All_lab_Allen_label_remaps'
 CTBL_ALL_LAB = ALL_LAB_TABLE + CTBL_SUFFIX
 CTBL_LOBES = 'vascular_Lobes' + CTBL_SUFFIX
 CTBL_TISSUE = 'tissue_V04' + CTBL_SUFFIX
@@ -582,6 +584,16 @@ def all_lab_table(region_dirs):
     if gm and all('allen' in n for n in gm):
         return ALL_LAB_TABLE_GMALLEN
     return ALL_LAB_TABLE
+
+
+def check_one_gm(region_dirs):
+    """--regroup_regions : only one GM parcellation can be regrouped (ValueError if GM_AssN and GM_allen)"""
+    names = [os.path.basename(os.path.normpath(d)) for d in region_dirs]
+    gm = [n for n in names if _region_of(n) == 'GM']
+    if any('allen' in n for n in gm) and any('allen' not in n for n in gm):
+        raise ValueError('--regroup_regions : the 2 GM parcellations (GM_AssN and GM_allen) are selected (default -r '
+                         'all), only one can be regrouped : choose one with -r, ex -r CSF,GM_allen,WM,Cereb,'
+                         'deep_nuclei,Thal,Head,Skull,Lesion (or GM_AssN instead of GM_allen)')
 
 
 def all_lab_prefix(region_dirs):

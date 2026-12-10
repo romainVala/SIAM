@@ -20,7 +20,7 @@ from nnunetv2.imageio.base_reader_writer import BaseReaderWriter
 from nnunetv2.utilities.plans_handling.plans_handler import PlansManager
 sys.stdout = sys.__stdout__
 
-from SIAMpred.slicer_scene import all_lab_table, all_lab_prefix, ALL_LAB_TABLE, ALL_LAB_TABLE_GMALLEN
+from SIAMpred.slicer_scene import all_lab_table, all_lab_prefix, check_one_gm, ALL_LAB_TABLE
 from SIAMpred.paths import get_model_path_and_fold, addprefixtofilenames, get_parent_path, gfile, gdir
 
 
@@ -890,7 +890,11 @@ def nn_predict(
         for the final tissue model and the region models at the same resolution
         (not the cascade low res stage)
     """
+    if do_merge_regions and num_model == 4:  # error before downloading anything (models listed only)
+        _check_regroup_regions(get_model_path_and_fold(num_model, regions, nb_fold, lowres=lowres, download=False)[0])
     folder_with_parameter_files, existing_fold, out_prefix = get_model_path_and_fold(num_model, regions, nb_fold, lowres=lowres)
+    if do_merge_regions:
+        _check_regroup_regions(folder_with_parameter_files)
     if not input_file_or_folder.startswith('/'):
         input_file_or_folder = join(os.path.curdir, input_file_or_folder)
 
@@ -1066,6 +1070,12 @@ def _tissue_to_first_final_label(dfv):
     return dic
 
 
+def _check_regroup_regions(folder_with_parameter_files):
+    """--regroup_regions : ValueError if the 2 GM parcellations (GM_AssN and GM_allen) are selected"""
+    if _get_model_type(folder_with_parameter_files) in ('subregion', 'cascade_subregion'):
+        check_one_gm(_get_region_names(folder_with_parameter_files[1])[1])
+
+
 def regroup_regions(
         input_file_or_folder: str,
         output_file_or_folder: str,
@@ -1077,11 +1087,9 @@ def regroup_regions(
     lowres : (model 4) the region models of --lowres (1mm version of a region when available)
     Merge the tissue prediction and the sub-region predictions into one label map
     (All_lab_AssN_*, labels of vascular_All_label_remaps.csv), plus the lobe maps.
-    If the GM sub-regions regrouped are only those of GM_allen (-r ...,GM_allen,... without GM_AssN), the GM
-    of All_lab_* is the GM_allen one, labels of vascular_GMallen_All_label_remaps.csv : same order as the vascular
-    table, the AssN GM (39-138) replaced by the allen GM (39-144), the next labels shifted by +6
-    Output names : All_lab_Allen_* (GM_allen table) or All_lab_AssN_* (vascular table). With both GM models
-    (-r all), the map is All_lab_AssN_* (GM_AssN labels) and GM_allen gives only its lobe map (Lobes_GMAllen_*).
+    Only one GM parcellation can be regrouped : ValueError if GM_AssN and GM_allen are both selected (default -r all).
+    With GM_allen : All_lab_Allen_*, labels of All_lab_Allen_label_remaps.csv (same order as the vascular table,
+    the AssN GM 39-138 replaced by the allen GM 39-144, the next labels shifted by +6), otherwise All_lab_AssN_*.
     The fixed values below are those of the vascular table (with the GM_allen table : +6 from Thal).
     Tissues without sub-region prediction (region not selected with --region, or not predicted) keep
     their tissue extent and are set to the first final label of their region (fixed values) :
@@ -1093,6 +1101,7 @@ def regroup_regions(
 
     model_type = _get_model_type(folder_with_parameter_files)
     print(f" model {num_model} type: {model_type})")
+    _check_regroup_regions(folder_with_parameter_files)
     pred_dir, out_prefix = _resolve_output_dir(input_file_or_folder, output_file_or_folder, out_prefix,
                                                LOWRES_SUFFIX if lowres else '')
 
@@ -1128,15 +1137,13 @@ def regroup_regions(
     region, region_dir = _get_region_names(dreg, name_from_level=1)
     dir_code = join(get_parent_path(os.path.realpath(__file__))[0], 'labels')  # label tables (csv)
     dfv = pd.read_csv(join(dir_code, ALL_LAB_TABLE + '.csv'))
-    dfa = pd.read_csv(join(dir_code, 'allen_All_label_remaps.csv'))
-    # labels of All_lab_* : GM of GM_allen if it is the only GM model regrouped, otherwise GM of AssN
+    # labels of All_lab_* : GM of GM_allen if it is the GM model regrouped, otherwise GM of AssN
     all_lab_csv = all_lab_table(region_dir)
-    gm_allen_in_all_lab = all_lab_csv == ALL_LAB_TABLE_GMALLEN
-    dfall = pd.read_csv(join(dir_code, all_lab_csv + '.csv'))
+    dfall = dfv if all_lab_csv == ALL_LAB_TABLE else pd.read_csv(join(dir_code, all_lab_csv + '.csv'))
     print(f'All_lab labels from {all_lab_csv}.csv')
     dicNv = {dfs.Name: dfs.label for _, dfs in dfall.iterrows()}
-    dicNaRegLobe = {dfs.Name: dfs.Region for _, dfs in dfa.iterrows()}
-    dicNvRegLobe = {dfs.Name: dfs.Lobes_Name for _, dfs in dfv.iterrows() if not pd.isna(dfs.Lobes)}
+    # lobes (GM labels) : Lobes_Name column of the table (same lobe values in both tables)
+    dicNRegLobe = {dfs.Name: dfs.Lobes_Name for _, dfs in dfall.iterrows() if not pd.isna(dfs.Lobes)}
     dicVasLobe_name2val = {dfs.Lobes_Name: dfs.Lobes for _, dfs in dfv.iterrows() if not pd.isna(dfs.Lobes)}
     dicTissue2first = _tissue_to_first_final_label(dfall)
 
@@ -1167,20 +1174,13 @@ def regroup_regions(
             if not len(fpred) == 1:
                 raise FileNotFoundError(f'missing prediction {fn} in {os.path.join(pred_dir, regd)}')
             dicreg = _load_tissue_labels(fpred)
-            is_allen = 'allen' in regd
-            if not is_allen or gm_allen_in_all_lab:
-                ilreg = _remap(fpred[0], {v: dicNv[k] for k, v in dicreg.items()}, ft)
-                dataremap += ilreg.data.to(torch.int16)
-                dic_lab_tissue.pop(regn, None)
-            if is_allen:  # GM allen
-                fo = os.path.join(pred_dir, 'Lobes_GMAllen_' + fn_out)
+            ilreg = _remap(fpred[0], {v: dicNv[k] for k, v in dicreg.items()}, ft)
+            dataremap += ilreg.data.to(torch.int16)
+            dic_lab_tissue.pop(regn, None)
+            if regn == 'GM':  # lobe map
+                fo = os.path.join(pred_dir, ('Lobes_GMAllen_' if 'allen' in regd else 'Lobes_GMAssN_') + fn_out)
                 if not os.path.isfile(fo):
-                    _remap(fpred[0], {v: dicVasLobe_name2val[dicNaRegLobe[k]] for k, v in dicreg.items()}, ft).save(fo)
-                    print(f"saving{fo}")
-            elif "GM" in regd:  # GM AssN
-                fo = os.path.join(pred_dir, 'Lobes_GMAssN_' + fn_out)
-                if not os.path.isfile(fo):
-                    _remap(fpred[0], {v: dicVasLobe_name2val[dicNvRegLobe[k]] for k, v in dicreg.items()}, ft).save(fo)
+                    _remap(fpred[0], {v: dicVasLobe_name2val[dicNRegLobe[k]] for k, v in dicreg.items()}, ft).save(fo)
                     print(f"saving{fo}")
 
         dic_lab_tissue.pop('background', None)
