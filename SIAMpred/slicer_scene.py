@@ -1,7 +1,7 @@
 """3D Slicer scenes (.mrml) of the SIAM predictions (option --slicer_scene).
 
 Two scenes per input file, in the sub-folder 'slicer_scene' of the output folder :
-    <prediction name>.mrml             (with All_lab_*, --regroup_regions) : the regrouped map
+    <prediction name>.mrml             (with All_lab_AssN_* or All_lab_Allen_*, --regroup_regions) : the regrouped map
         input image (background) + All_lab_* as a segmentation (3D surfaces + outlines in the slice views)
         + the label maps All_lab_*, Lobes_GMAllen_*, Lobes_GMAssN_*
     <prediction name>_all_region.mrml  : the predictions themselves (not the merged values)
@@ -584,6 +584,11 @@ def all_lab_table(region_dirs):
     return ALL_LAB_TABLE
 
 
+def all_lab_prefix(region_dirs):
+    """prefix of the regrouped map : All_lab_Allen_ (GM of GM_allen) or All_lab_AssN_ (see all_lab_table)"""
+    return 'All_lab_Allen_' if all_lab_table(region_dirs) == ALL_LAB_TABLE_GMALLEN else 'All_lab_AssN_'
+
+
 REGION_ORDER = ('GM', 'WM', 'deep_nuclei', 'Thal', 'Cereb', 'CSF', 'Lesion', 'Skull', 'Head')
 
 
@@ -641,7 +646,7 @@ def write_scenes(input_files, output_files, region_dirs=(), scene_dir=None, visi
         name_out = name.removeprefix('pred_')  # same naming as regroup_regions
 
         # scene 1 : regrouped map All_lab_* (segmentation) + label maps
-        fall = _nii(os.path.join(pred_dir, 'All_lab_' + name_out))
+        fall = _nii(os.path.join(pred_dir, all_lab_prefix(region_dirs) + name_out))
         if fall:
             labelmaps = [(fall, 'All_lab', ctbl_all)]
             for lobe in ('Lobes_GMAllen_', 'Lobes_GMAssN_'):

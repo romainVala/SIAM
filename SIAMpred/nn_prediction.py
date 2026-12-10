@@ -20,7 +20,7 @@ from nnunetv2.imageio.base_reader_writer import BaseReaderWriter
 from nnunetv2.utilities.plans_handling.plans_handler import PlansManager
 sys.stdout = sys.__stdout__
 
-from SIAMpred.slicer_scene import all_lab_table, ALL_LAB_TABLE, ALL_LAB_TABLE_GMALLEN
+from SIAMpred.slicer_scene import all_lab_table, all_lab_prefix, ALL_LAB_TABLE, ALL_LAB_TABLE_GMALLEN
 from SIAMpred.paths import get_model_path_and_fold, addprefixtofilenames, get_parent_path, gfile, gdir
 
 
@@ -1076,12 +1076,12 @@ def regroup_regions(
     """
     lowres : (model 4) the region models of --lowres (1mm version of a region when available)
     Merge the tissue prediction and the sub-region predictions into one label map
-    (All_lab_*, labels of vascular_All_label_remaps.csv), plus the lobe maps.
+    (All_lab_AssN_*, labels of vascular_All_label_remaps.csv), plus the lobe maps.
     If the GM sub-regions regrouped are only those of GM_allen (-r ...,GM_allen,... without GM_AssN), the GM
     of All_lab_* is the GM_allen one, labels of vascular_GMallen_All_label_remaps.csv : same order as the vascular
     table, the AssN GM (39-138) replaced by the allen GM (39-144), the next labels shifted by +6
-    (see scripts/make_gmallen_label_table.py). With both GM models (-r all), All_lab_* has the GM_AssN labels and
-    GM_allen gives only its lobe map (Lobes_GMAllen_*).
+    Output names : All_lab_Allen_* (GM_allen table) or All_lab_AssN_* (vascular table). With both GM models
+    (-r all), the map is All_lab_AssN_* (GM_AssN labels) and GM_allen gives only its lobe map (Lobes_GMAllen_*).
     The fixed values below are those of the vascular table (with the GM_allen table : +6 from Thal).
     Tissues without sub-region prediction (region not selected with --region, or not predicted) keep
     their tissue extent and are set to the first final label of their region (fixed values) :
@@ -1153,7 +1153,7 @@ def regroup_regions(
         fn = f'{out_prefix}' + get_parent_path(ft)[1][len(out_prefix):]
         # name of the merged outputs : 'pred_' is dropped (older prefixes), other prefixes (siamV03_ ...) are kept
         fn_out = fn.removeprefix('pred_')
-        fo_all = os.path.join(pred_dir, 'All_lab_' + fn_out)
+        fo_all = os.path.join(pred_dir, all_lab_prefix(region_dir) + fn_out)
         if os.path.isfile(fo_all):
             print(f'skiping existing out {fo_all}')
             continue
