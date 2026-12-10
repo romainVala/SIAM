@@ -31,18 +31,18 @@ from xml.sax.saxutils import quoteattr
 CODE_DIR = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'labels')  # label tables (csv, ctbl)
 SCENE_DIR_NAME = 'slicer_scene'
 CTBL_SUFFIX = '_colormap1.ctbl'  # color tables shipped in SIAMpred/labels/ (Slicer format)
-ALL_LAB_TABLE = 'vascular_All_label_remaps'  # labels of the regrouped map All_lab_* (GM of AssN)
+ALL_LAB_TABLE = 'All_lab_AssN_remaps'  # labels of the regrouped map All_lab_AssN_* (GM of AssN)
 # labels of All_lab_Allen_* : same order as ALL_LAB_TABLE, the AssN GM (39-138) replaced by the GM_allen GM (39-144),
-# the next labels shifted by +6 (allen_All_label_remaps is the table of the training labels, other parcellation)
-ALL_LAB_TABLE_GMALLEN = 'All_lab_Allen_label_remaps'
+# the next labels shifted by +6
+ALL_LAB_TABLE_GMALLEN = 'All_lab_Allen_remaps'
 CTBL_ALL_LAB = ALL_LAB_TABLE + CTBL_SUFFIX
 CTBL_LOBES = 'vascular_Lobes' + CTBL_SUFFIX
 CTBL_TISSUE = 'tissue_V04' + CTBL_SUFFIX
 # name -> color lookup order (first file containing the name wins)
-CTBL_NAME_SOURCES = (CTBL_TISSUE, CTBL_ALL_LAB, 'allen_All_label_remaps' + CTBL_SUFFIX, CTBL_LOBES)
+CTBL_NAME_SOURCES = (CTBL_TISSUE, CTBL_ALL_LAB, ALL_LAB_TABLE_GMALLEN + CTBL_SUFFIX, CTBL_LOBES)
 LESION_COLOR = (255, 0, 0)
 # GM label -> lobe (level of the hierarchy under L / R) : column of the csv giving the lobe of each GM label
-GROUP_SOURCES = (('vascular_All_label_remaps.csv', 'Lobes_Name'), ('allen_All_label_remaps.csv', 'Region'))
+GROUP_SOURCES = ((ALL_LAB_TABLE + '.csv', 'Lobes_Name'), (ALL_LAB_TABLE_GMALLEN + '.csv', 'Lobes_Name'))
 GROUPS_FILE = 'segment_groups.json'
 
 
@@ -576,7 +576,7 @@ def _region_of(region_dir):
 def all_lab_table(region_dirs):
     """
     label table (csv / ctbl name in SIAMpred/labels, without extension) of the regrouped map All_lab_* :
-    the GM_allen one if the GM sub-regions regrouped are only from GM_allen, otherwise the vascular one (GM_AssN)
+    the GM_allen one if the GM sub-regions regrouped are only from GM_allen, otherwise the AssN one
     region_dirs : sub-region output folders (or their names) of the regrouped regions
     """
     names = [os.path.basename(os.path.normpath(d)) for d in region_dirs]

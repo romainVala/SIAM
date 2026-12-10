@@ -1059,7 +1059,7 @@ def slicer_scenes(
 
 def _tissue_to_first_final_label(dfv):
     """
-    tissue name -> first (lowest, non background) final label of this region, from vascular_All csv
+    tissue name -> first (lowest, non background) final label of this region, from the All_lab csv
     The region grouping columns are searched in order (first one containing the name wins).
     """
     dic = {}
@@ -1086,11 +1086,11 @@ def regroup_regions(
     """
     lowres : (model 4) the region models of --lowres (1mm version of a region when available)
     Merge the tissue prediction and the sub-region predictions into one label map
-    (All_lab_AssN_*, labels of vascular_All_label_remaps.csv), plus the lobe maps.
+    (All_lab_AssN_*, labels of All_lab_AssN_remaps.csv), plus the lobe maps.
     Only one GM parcellation can be regrouped : ValueError if GM_AssN and GM_allen are both selected (default -r all).
-    With GM_allen : All_lab_Allen_*, labels of All_lab_Allen_label_remaps.csv (same order as the vascular table,
+    With GM_allen : All_lab_Allen_*, labels of All_lab_Allen_remaps.csv (same order as the AssN table,
     the AssN GM 39-138 replaced by the allen GM 39-144, the next labels shifted by +6), otherwise All_lab_AssN_*.
-    The fixed values below are those of the vascular table (with the GM_allen table : +6 from Thal).
+    The fixed values below are those of the AssN table (with the GM_allen table : +6 from Thal).
     Tissues without sub-region prediction (region not selected with --region, or not predicted) keep
     their tissue extent and are set to the first final label of their region (fixed values) :
         CSF 1, WM 3, Cereb 5, Head 11, GM 39, Thal 239, deep_nuclei 273, Skull 329, Lesion 353

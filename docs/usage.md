@@ -124,8 +124,8 @@ siam-pred -i INPUT -m 4 --lowres -r none -n 1  # very light version : first fold
   (CSF keeps its tissue label 1) ; use `-r CSF,WM --regroup_regions` instead (CSF is not recomputed).
   GM sub-regions: **only one GM parcellation can be regrouped**, so `--regroup_regions` stops with an error if both
   `GM_AssN` and `GM_allen` are selected (as with the default `-r all`): choose one with `-r`. With `GM_AssN` the map is
-  `All_lab_AssN_*` (labels of `SIAMpred/labels/vascular_All_label_remaps.csv`). With `GM_allen` (ex `-r CSF,GM_allen,WM`)
-  it is `All_lab_Allen_*`, labels of `SIAMpred/labels/All_lab_Allen_label_remaps.csv`: same order as the vascular table,
+  `All_lab_AssN_*` (labels of `SIAMpred/labels/All_lab_AssN_remaps.csv`). With `GM_allen` (ex `-r CSF,GM_allen,WM`)
+  it is `All_lab_Allen_*`, labels of `SIAMpred/labels/All_lab_Allen_remaps.csv`: same order as the AssN table,
   the allen GM labels from 39 (39-144) instead of the AssN ones (39-138), so **the next labels (hippocampus ... lesions)
   are shifted by 6**. Without GM region, the map is `All_lab_AssN_*`.
 - `--slicer_scene` : writes [3D Slicer](https://www.slicer.org) scenes (tested with 5.12) in the sub-folder `slicer_scene`
