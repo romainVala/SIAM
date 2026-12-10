@@ -124,10 +124,9 @@ siam-pred -i INPUT -m 4 --lowres -r none -n 1  # very light version : first fold
   (CSF keeps its tissue label 1) ; use `-r CSF,WM --regroup_regions` instead (CSF is not recomputed).
   GM sub-regions: with `GM_AssN` in `-r` (or the default `all`), `All_lab_*` has the GM of AssemblyNet
   (labels of `SIAMpred/labels/vascular_All_label_remaps.csv`, `GM_allen` only gives its lobe map `Lobes_GMAllen_*`).
-  With `GM_allen` and without `GM_AssN` (ex `-r CSF,GM_allen,WM`), `All_lab_*` has the GM of `GM_allen` and the labels
-  of `SIAMpred/labels/allen_regroup_label_remaps.csv`: the labels of `allen_All_label_remaps.csv` (continuous, **other
-  values than the GM_AssN version for all the regions**) plus the labels of the other region models missing in the allen
-  table (Cereb lobules, Skull, Head, choroid plexus ..., labels 300-387).
+  With `GM_allen` and without `GM_AssN` (ex `-r CSF,GM_allen,WM`), `All_lab_*` has the GM of `GM_allen`, labels of
+  `SIAMpred/labels/vascular_GMallen_All_label_remaps.csv`: same order as the vascular table, the allen GM labels from 39
+  (39-144) instead of the AssN ones (39-138), so **the next labels (hippocampus ... lesions) are shifted by 6**.
 - `--slicer_scene` : writes [3D Slicer](https://www.slicer.org) scenes (tested with 5.12) in the sub-folder `slicer_scene`
   of the output folder. The two scenes differ by what they show, the label names and colors are the same:
   - `<prediction name>_all_region.mrml` shows **all the predictions separately**: the tissue prediction and each

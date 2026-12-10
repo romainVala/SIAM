@@ -1078,12 +1078,11 @@ def regroup_regions(
     Merge the tissue prediction and the sub-region predictions into one label map
     (All_lab_*, labels of vascular_All_label_remaps.csv), plus the lobe maps.
     If the GM sub-regions regrouped are only those of GM_allen (-r ...,GM_allen,... without GM_AssN), the GM
-    of All_lab_* is the GM_allen one and the labels are those of allen_regroup_label_remaps.csv : labels of
-    allen_All_label_remaps.csv (continuous, other values than the vascular ones for all the regions), plus the
-    names of the other region models missing in the allen csv (300-387, see scripts/make_gmallen_label_table.py).
-    With both GM models (-r all), All_lab_* has the GM_AssN labels and GM_allen gives only its lobe map
-    (Lobes_GMAllen_*).
-    The fixed values below are those of the vascular table.
+    of All_lab_* is the GM_allen one, labels of vascular_GMallen_All_label_remaps.csv : same order as the vascular
+    table, the AssN GM (39-138) replaced by the allen GM (39-144), the next labels shifted by +6
+    (see scripts/make_gmallen_label_table.py). With both GM models (-r all), All_lab_* has the GM_AssN labels and
+    GM_allen gives only its lobe map (Lobes_GMAllen_*).
+    The fixed values below are those of the vascular table (with the GM_allen table : +6 from Thal).
     Tissues without sub-region prediction (region not selected with --region, or not predicted) keep
     their tissue extent and are set to the first final label of their region (fixed values) :
         CSF 1, WM 3, Cereb 5, Head 11, GM 39, Thal 239, deep_nuclei 273, Skull 329, Lesion 353
