@@ -63,7 +63,7 @@ options:
                         (ex: for a brain mask)
   --save_proba          add this flag, to also save 4D model output (probabilities per class) :
                         proba_<prediction name> for the tissue, and for each sub-region model of -r in its
-                        region folder (pred_reg_*/, on the cropped grid of the region prediction, background
+                        region folder (reg_*/, on the cropped grid of the region prediction, background
                         probability 1 outside the region mask)
   --regroup_regions     add this flag to regroup the tissue and sub-region predictions into one label map (All_lab_*)
                         at the end of the prediction (already existing predictions are not recomputed, so it can be
@@ -134,7 +134,7 @@ siam-pred -i INPUT -m 4 --lowres -r none -n 1  # very light version : first fold
 - `--slicer_scene` : writes [3D Slicer](https://www.slicer.org) scenes (tested with 5.12) in the sub-folder `slicer_scene`
   of the output folder. The two scenes differ by what they show, the label names and colors are the same:
   - `<prediction name>_all_region.mrml` shows **all the predictions separately**: the tissue prediction and each
-    sub-region prediction (the cropped `pred_reg_*` volumes), so both GM parcellations are in the same view.
+    sub-region prediction (the cropped `reg_*` volumes), so both GM parcellations are in the same view.
   - `<prediction name>.mrml` (with `--regroup_regions`) shows **the merged file `All_lab_*`** (label map in the slice
     views and segmentation, hidden at start: ~350 segments, ~2 min of 3D), with the label maps `Lobes_GMAllen_*`,
     `Lobes_GMAssN_*`.
@@ -146,7 +146,7 @@ siam-pred -i INPUT -m 4 --lowres -r none -n 1  # very light version : first fold
   module: GM, WM, Skull, Lesion, tissue ..., `all` or `none`). It also organises the regions by side, segments named
   without their `L_` / `R_` prefix, with one segmentation per lobe for GM (lobes from the label csv, written in
   `slicer_scene/segment_groups.json`):
-  `Regions > L > Skull > Skull_diploe`, `Regions > L > GM > reg_GM_allen_P4 > frontal > superior_frontal_gyrus`.
+  `Regions > L > Skull > Skull_diploe`, `Regions > L > GM > reg_GM_Allen > frontal > superior_frontal_gyrus`.
   The eye of `L` or `R` acts on all the regions ; right click > "Show only" isolates an item ; hovering a surface or an
   outline gives the label name. `--no-split` keeps one segmentation per region.
   Opening the `.mrml` alone (`Slicer <scene>.mrml`, or drag and drop) also works, without the side / lobe levels and
