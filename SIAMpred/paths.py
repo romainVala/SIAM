@@ -124,6 +124,20 @@ def region_name_from_dataset(dataset_name):
 
 
 REGION_ALIASES = {'GM_AssN': 'GM_vascular'}  # GM sub-regions from AssemblyNet
+# output folder of a region model : reg_<short name>, same folder for the 0.5mm (P2) and 1mm (P4) versions of a region
+# (their outputs differ by their prefix : <prefix>_ / <prefix>_res1mm_), only GM keeps a suffix (2 parcellations)
+REGION_DIR_SYNONYMS = {'GM_allen': 'GM_Allen', 'GM_vascular': 'GM_AssN'}
+
+
+def region_dir_name(dataset_name):
+    """output folder of a region model : 'Dataset7835_reg_Thal_vascular_P4' -> 'reg_Thal',
+    'Dataset7824_reg_GM_allen_P4' -> 'reg_GM_Allen', 'Dataset7825_reg_GM_vascular_P4' -> 'reg_GM_AssN',
+    'Dataset786_Lesion_P2' -> 'reg_Lesion'.
+    Older models (dataset name without the _P<n> suffix) : 'pred_' + dataset name without its number (as before)"""
+    if not re.search(r'_P\d+$', dataset_name):
+        return 'pred_' + dataset_name.split('_', 1)[1]
+    name = region_name_from_dataset(dataset_name)
+    return 'reg_' + REGION_DIR_SYNONYMS.get(name, name.removesuffix('_vascular'))
 
 
 def region_names(dataset_names):
