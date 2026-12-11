@@ -5,9 +5,9 @@ Two scenes per input file, in the sub-folder 'slicer_scene' of the output folder
         input image (background) + All_lab_* as a segmentation (3D surfaces + outlines in the slice views)
         + the label maps All_lab_*, Lobes_GMAllen_*, Lobes_GMAssN_*
     <prediction name>_all_region.mrml  : the predictions themselves (not the merged values)
-        input image + the tissue prediction and each sub-region prediction (cropped volumes pred_reg_*/) as
-        segmentations, in folders of the Data module : <subject> > Regions > GM > reg_GM_allen, reg_GM_vascular ;
-        Regions > WM > reg_WM_vascular ... (both GM parcellations in the same view)
+        input image + the tissue prediction and each sub-region prediction (cropped volumes reg_*/) as
+        segmentations, in folders of the Data module : <subject> > Regions > GM > reg_GM_Allen, reg_GM_AssN ;
+        Regions > WM > reg_WM ... (both GM parcellations in the same view)
     *.ctbl : the color tables used by the scenes
     segment_groups.json : lobe of each GM label (hierarchy level built by open_scene.py)
 No image is written : the segmentations are read directly from the nifti predictions (names and colors from their
@@ -283,7 +283,7 @@ module). --show : regions shown at start (default : those of the scene, GM), so 
 names as in the Data module (GM, WM, Skull, Lesion, tissue ...), 'all' or 'none'.
 The region segmentations (reg_*) are split in one segmentation per side, the side just below Regions (its eye acts on
 all the regions), segments named without their L_ / R_ prefix : Regions > L > Skull > Skull_diploe ..., and for GM one
-segmentation per lobe : Regions > L > GM > reg_GM_allen_P4 > frontal > superior_frontal_gyrus ...
+segmentation per lobe : Regions > L > GM > reg_GM_Allen > frontal > superior_frontal_gyrus ...
 (--no-split to keep one segmentation per region).
 Note : "Slicer <scene>.mrml --python-script ..." would not load the scene, it must be given after the script.
 """
@@ -382,7 +382,7 @@ def split_left_right(seg, groups=None):
         Regions > L > Skull > Skull_diploe ...   (region with one segmentation)
         Regions > L > WM > reg_WM_x > ...   (region with several segmentations)
     groups : {segment name without side prefix : group (lobe)}, the regions with grouped segments get one segmentation
-    per group : Regions > L > GM > reg_GM_allen_P4 > frontal > superior_frontal_gyrus ...
+    per group : Regions > L > GM > reg_GM_Allen > frontal > superior_frontal_gyrus ...
     The segments without side prefix stay in the original segmentation (Regions > Lesion ...).
     """
     groups = groups or {}
@@ -564,8 +564,9 @@ def _nii(f):
     return None
 
 
-def _region_of(region_dir):
-    """region (folder) of a sub-region output folder : pred_reg_GM_allen_P4 -> GM, pred_Lesion_P2 -> Lesion"""
+def region_of_dir(region_dir):
+    """region (tissue) of a sub-region output folder : reg_GM_Allen -> GM, reg_Lesion -> Lesion
+    (older folder names too : pred_reg_GM_allen_P4 -> GM, pred_Lesion_P2 -> Lesion)"""
     name = os.path.basename(os.path.normpath(region_dir)).removeprefix('pred_').removeprefix('reg_')
     for region in ('deep_nuclei', 'GM', 'WM', 'CSF', 'Cereb', 'Thal', 'Head', 'Skull', 'Lesion'):
         if name.startswith(region):
@@ -580,8 +581,8 @@ def all_lab_table(region_dirs):
     region_dirs : sub-region output folders (or their names) of the regrouped regions
     """
     names = [os.path.basename(os.path.normpath(d)) for d in region_dirs]
-    gm = [n for n in names if _region_of(n) == 'GM']
-    if gm and all('allen' in n for n in gm):
+    gm = [n for n in names if region_of_dir(n) == 'GM']
+    if gm and all('allen' in n.lower() for n in gm):
         return ALL_LAB_TABLE_GMALLEN
     return ALL_LAB_TABLE
 
@@ -589,8 +590,8 @@ def all_lab_table(region_dirs):
 def check_one_gm(region_dirs):
     """--regroup_regions : only one GM parcellation can be regrouped (ValueError if GM_AssN and GM_allen)"""
     names = [os.path.basename(os.path.normpath(d)) for d in region_dirs]
-    gm = [n for n in names if _region_of(n) == 'GM']
-    if any('allen' in n for n in gm) and any('allen' not in n for n in gm):
+    gm = [n for n in names if region_of_dir(n) == 'GM']
+    if any('allen' in n.lower() for n in gm) and any('allen' not in n.lower() for n in gm):
         raise ValueError('--regroup_regions : the 2 GM parcellations (GM_AssN and GM_allen) are selected (default -r '
                          'all), only one can be regrouped : choose one with -r, ex -r CSF,GM_allen,WM,Cereb,'
                          'deep_nuclei,Thal,Head,Skull,Lesion (or GM_AssN instead of GM_allen)')
@@ -608,7 +609,7 @@ def write_scenes(input_files, output_files, region_dirs=(), scene_dir=None, visi
     """
     input_files     : input images
     output_files    : tissue predictions (same order), WITHOUT extension
-    region_dirs     : sub-region output folders (pred_reg_*, pred_Lesion_*) for the all_region scene
+    region_dirs     : sub-region output folders (reg_*) for the all_region scene
     scene_dir       : default <output folder>/slicer_scene
     visible_regions : regions shown at start in the all_region scene (the others : one click on their eye)
     Return the list of the written scenes
@@ -635,8 +636,8 @@ def write_scenes(input_files, output_files, region_dirs=(), scene_dir=None, visi
         print(f'WARNING no dataset.json in {pred_dir}, model 4 tissue colors used for the tissue prediction')
         shutil.copyfile(os.path.join(CODE_DIR, CTBL_TISSUE), ctbl_tissue)
 
-    region_dirs = sorted(region_dirs, key=lambda d: (REGION_ORDER.index(_region_of(d))
-                                                      if _region_of(d) in REGION_ORDER else 99, d))
+    region_dirs = sorted(region_dirs, key=lambda d: (REGION_ORDER.index(region_of_dir(d))
+                                                      if region_of_dir(d) in REGION_ORDER else 99, d))
     region_ctbl = {}
     for rdir in region_dirs:
         labels = _dataset_labels(rdir)
@@ -677,7 +678,7 @@ def write_scenes(input_files, output_files, region_dirs=(), scene_dir=None, visi
         for rdir in region_dirs:
             freg = _nii(os.path.join(rdir, name))
             if freg:
-                region = _region_of(rdir)
+                region = region_of_dir(rdir)
                 rname = os.path.basename(os.path.normpath(rdir)).removeprefix('pred_')
                 segs.append((freg, rname, region_ctbl[rdir], ('Regions', region), region in visible_regions))
         scene = os.path.join(scene_dir, name + '_all_region.mrml')

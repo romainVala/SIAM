@@ -20,8 +20,8 @@ from nnunetv2.imageio.base_reader_writer import BaseReaderWriter
 from nnunetv2.utilities.plans_handling.plans_handler import PlansManager
 sys.stdout = sys.__stdout__
 
-from SIAMpred.slicer_scene import all_lab_table, all_lab_prefix, check_one_gm, ALL_LAB_TABLE
-from SIAMpred.paths import get_model_path_and_fold, addprefixtofilenames, get_parent_path, gfile, gdir
+from SIAMpred.slicer_scene import all_lab_table, all_lab_prefix, check_one_gm, ALL_LAB_TABLE, region_of_dir
+from SIAMpred.paths import region_dir_name, get_model_path_and_fold, addprefixtofilenames, get_parent_path, gfile, gdir
 
 
 # nnU-Net that reads .safetensors checkpoints (the v0.4 weights, model 4). 2.9 is not on PyPI yet : same pinned
@@ -761,7 +761,9 @@ def _load_tissue_labels(tissue_seg_files):
     return dsj['labels']
 
 
-def _get_region_names(region_model_folders, name_from_level=2):
+def _get_region_names(region_model_folders, name_from_level=2, old_dir_names=False):
+    """region (tissue) names and output folder names (reg_Thal, reg_GM_Allen ... see paths.region_dir_name)
+    old_dir_names : the folder names of the previous versions (pred_reg_Thal_vascular_P4 ...) instead"""
     sub_model_name = get_parent_path(region_model_folders, name_from_level)[1]
     region, region_dir = [], []
     for DSname in sub_model_name:
@@ -773,7 +775,7 @@ def _get_region_names(region_model_folders, name_from_level=2):
             region_name = 'deep_nuclei'
 
         region.append(region_name)
-        region_dir.append('pred_' + DSname[ind_underscore[0] + 1:])
+        region_dir.append('pred_' + DSname[ind_underscore[0] + 1:] if old_dir_names else region_dir_name(DSname))
     return region, region_dir
 
 
@@ -838,6 +840,11 @@ def _predict_subregions(predictor, region_model_folders, region_folds, input_fil
     dic_lab = _load_tissue_labels(tissue_seg_files)
     region, region_dir = _get_region_names(region_model_folders)
     dirout_list = [os.path.join(dirout1, f'{reg}') for reg in region_dir]
+    # outputs of the previous versions (pred_reg_*_P4 ...) are not reused : predicted again in the new folders
+    for old, new in zip(_get_region_names(region_model_folders, old_dir_names=True)[1], region_dir):
+        if old != new and os.path.isdir(os.path.join(dirout1, old)):
+            print(f'WARNING old region folder {old} not used (region outputs now in {new}) : '
+                  f'rename it to {new} to reuse its predictions, or delete it')
 
     # subjects processed by chunks to bound memory (Lesion inputs are whole images)
     for start in range(0, len(input_files), max_subjects_in_memory):
@@ -1171,10 +1178,11 @@ def regroup_regions(
 
     fpreds = _our_preds(pred_dir)
 
-    dreg = gdir(pred_dir, '^pred_reg')
+    # region output folders (Lesion excluded : its prediction is not regrouped, as before)
+    dreg = [d for d in gdir(pred_dir, '^(pred_reg_|reg_)') if os.path.basename(d) != 'reg_Lesion']
     if model_type in ('subregion', 'cascade_subregion'):
         # only the outputs of the region models of this prediction : a region can exist at 2 resolutions
-        # (ex pred_reg_CSF_vascular_P2 default, pred_reg_CSF_vascular_P4 --lowres) in the same output folder
+        # (ex CSF P2 default, CSF P4 --lowres) : same folder reg_CSF, files told apart by their prefix (_our_preds)
         expected = set(_get_region_names(folder_with_parameter_files[1])[1])
         ignored = [d for d in dreg if os.path.basename(d) not in expected]
         if ignored:
@@ -1186,7 +1194,8 @@ def regroup_regions(
 
     print(f'found  {len(fpreds)} predictions and {len(dreg)} region (all predicted)')
 
-    region, region_dir = _get_region_names(dreg, name_from_level=1)
+    region_dir = [os.path.basename(d) for d in dreg]
+    region = [region_of_dir(d) for d in region_dir]
     dir_code = join(get_parent_path(os.path.realpath(__file__))[0], 'labels')  # label tables (csv)
     dfv = pd.read_csv(join(dir_code, ALL_LAB_TABLE + '.csv'))
     # labels of All_lab_* : GM of GM_allen if it is the GM model regrouped, otherwise GM of AssN
@@ -1230,7 +1239,7 @@ def regroup_regions(
             dataremap += ilreg.data.to(torch.int16)
             dic_lab_tissue.pop(regn, None)
             if regn == 'GM':  # lobe map
-                fo = os.path.join(pred_dir, ('Lobes_GMAllen_' if 'allen' in regd else 'Lobes_GMAssN_') + fn_out)
+                fo = os.path.join(pred_dir, ('Lobes_GMAllen_' if 'allen' in regd.lower() else 'Lobes_GMAssN_') + fn_out)
                 if not os.path.isfile(fo):
                     _remap(fpred[0], {v: dicVasLobe_name2val[dicNRegLobe[k]] for k, v in dicreg.items()}, ft).save(fo)
                     print(f"saving{fo}")
