@@ -590,10 +590,14 @@ def _convert_proba_to_nifti(output_files):
     tissue mask as the segmentation in write_seg (outside the mask : background probability 1, others 0).
     """
     print(f'converting proba npz, in nifti')
+    n_exist, no_proba = 0, []
     for fo in output_files:
         fprob1, fprob2 = fo + '.npz', fo + '.pkl'
         if not os.path.isfile(fprob1):
-            print(f'no proba file {fprob1}, skip')
+            if os.path.isfile(addprefixtofilenames(fo, 'proba_')[0] + SEG_EXT):
+                n_exist += 1  # already converted (previous run)
+            elif os.path.isfile(fo + SEG_EXT):
+                no_proba.append(fo)  # prediction done before, without --save_proba : not recomputed
             continue
         st = load_pickle(fprob2)['siam_stuff']
         proba = np.load(fprob1)['probabilities']  # (c, z, y, x)
@@ -609,6 +613,11 @@ def _convert_proba_to_nifti(output_files):
         _canonical_to_original(il, st).save(f'{fonew}{SEG_EXT}')
         os.remove(fprob1)
         os.remove(fprob2)
+    if n_exist:
+        print(f'{n_exist} proba files already exist, skipped')
+    if no_proba:
+        print(f'WARNING {len(no_proba)} predictions already existed without proba (not recomputed), delete them to '
+              f'get the proba, ex {no_proba[0]}{SEG_EXT}')
 
 
 def _cleanup_json_files(output_files, out_prefix):
