@@ -20,7 +20,7 @@ The current version performs **tissue segmentation**, at 0.75 mm
 - **Model 4** (default, -m 4 or -m 0) - Allen region model - "From tissue to Regions" propose a hierachical task, first a tissue segmentation, then for each tissue a subregion segmentation, constrained by the tissue.  
 The tissue model is now working at **0.5 mm** with a cascade network (1 mm then 0.5 mm) followed by a constrained sub-region models.  
 Gray and white matter, deep nuclei subregions are trained from the AllenBrain ( [Allen Human Reference Atlas - 3D](https://community.brain-map.org/t/allen-human-reference-atlas-3d-2020-new/405) )  
-For Gray matter, an alternative parcellation (AssN) is propose : [BrainColor](https://mindboggle.info/braincolor/) (DKT Desikan-Killiany-Tourville protocol). noted here AssN as we trained from [VolBrain-AssemblyNet](https://github.com/volBrain-net/AssemblyNet) labels  
+For Gray matter, a second parcellation (AssN) is proposed : [BrainColor](https://mindboggle.info/braincolor/) (DKT Desikan-Killiany-Tourville protocol). noted here AssN as we trained from [VolBrain-AssemblyNet](https://github.com/volBrain-net/AssemblyNet) labels  
 Cerebelum subregion are trained from [DeepCERES](https://volbrain.net/services/DeepCERES)
 [How to use it](docs/usage.md). 
   
