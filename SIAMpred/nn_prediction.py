@@ -471,7 +471,8 @@ class nnUNetPredictorSIAM(nnUNetPredictor):
         (avoids nnUNet caseid deduction by truncation, and therefore the symlinks)
         """
         self._save_output_jsons(os.path.dirname(output_files_truncated[0]))
-        todo = [i for i, o in enumerate(output_files_truncated) if not os.path.isfile(o + SEG_EXT)]  # overwrite=False
+        todo = [i for i, o in enumerate(output_files_truncated)
+                if not _output_done(o, save_probabilities)]  # overwrite=False
         if len(todo) == 0:
             print('second cascade stage : all outputs exist, skipping')
             return
@@ -549,13 +550,25 @@ def _get_model_type(folder_with_parameter_files):
     return 'cascade'
 
 
-def _outputs_exist(model_folder, output_files):
+def _proba_name(output_file):
+    """probabilities nifti (without extension) of a prediction (without extension)"""
+    return addprefixtofilenames(output_file, 'proba_')[0]
+
+
+def _output_done(output_file, save_proba=False):
+    """prediction exists (and its probabilities nifti if save_proba : otherwise it is predicted again)"""
+    return os.path.isfile(output_file + SEG_EXT) and \
+        (not save_proba or os.path.isfile(_proba_name(output_file) + SEG_EXT))
+
+
+def _outputs_exist(model_folder, output_files, save_proba=False):
     """
-    True if all the predictions (output_files without extension) already exist : the model is then not loaded.
+    True if all the predictions (output_files without extension) already exist (and their probabilities if
+    save_proba) : the model is then not loaded.
     The model json files (needed by the next steps and regroup_regions) are copied next to the outputs,
     as nnUNet does when it runs.
     """
-    if not all(os.path.isfile(o + SEG_EXT) for o in output_files):
+    if not all(_output_done(o, save_proba) for o in output_files):
         return False
     for dout in {os.path.dirname(o) for o in output_files}:
         for fjson in ('dataset.json', 'plans.json'):
@@ -567,14 +580,16 @@ def _outputs_exist(model_folder, output_files):
 def _run_prediction(predictor, model_folder, folds, input_files_lists, output_files,
                     save_probabilities, num_processes_preprocessing, num_processes_segmentation_export,
                     folder_with_segs_from_prev_stage=None):
-    if _outputs_exist(model_folder, output_files):
+    if _outputs_exist(model_folder, output_files, save_probabilities):
         return
+    # only the missing outputs (nnUNet overwrite=False would also redo the done ones whose npz was converted)
+    todo = [i for i, o in enumerate(output_files) if not _output_done(o, save_probabilities)]
     predictor.initialize_from_trained_model_folder(model_folder, folds)
     predictor.predict_from_files(
-        input_files_lists,
-        output_files,
+        [input_files_lists[i] for i in todo],
+        [output_files[i] for i in todo],
         save_probabilities=save_probabilities,
-        overwrite=False,
+        overwrite=True,
         num_processes_preprocessing=num_processes_preprocessing,
         num_processes_segmentation_export=num_processes_segmentation_export,
         folder_with_segs_from_prev_stage=folder_with_segs_from_prev_stage,
@@ -594,10 +609,10 @@ def _convert_proba_to_nifti(output_files):
     for fo in output_files:
         fprob1, fprob2 = fo + '.npz', fo + '.pkl'
         if not os.path.isfile(fprob1):
-            if os.path.isfile(addprefixtofilenames(fo, 'proba_')[0] + SEG_EXT):
-                n_exist += 1  # already converted (previous run)
-            elif os.path.isfile(fo + SEG_EXT):
-                no_proba.append(fo)  # prediction done before, without --save_proba : not recomputed
+            if os.path.isfile(_proba_name(fo) + SEG_EXT):
+                n_exist += 1  # already converted (previous run : prediction skipped)
+            else:
+                no_proba.append(fo)  # should not happen : missing probas are predicted again
             continue
         st = load_pickle(fprob2)['siam_stuff']
         proba = np.load(fprob1)['probabilities']  # (c, z, y, x)
@@ -609,15 +624,14 @@ def _convert_proba_to_nifti(output_files):
             proba[0] += (~mask).astype(proba.dtype)  # background outside the mask
         proba = proba.transpose((0, 3, 2, 1))  # (c,z,y,x) -> (c,x,y,z)
         il = tio.LabelMap(tensor=torch.from_numpy(np.ascontiguousarray(proba)), affine=st['canonical_affine'])
-        fonew = addprefixtofilenames(fo, 'proba_')[0]
+        fonew = _proba_name(fo)
         _canonical_to_original(il, st).save(f'{fonew}{SEG_EXT}')
         os.remove(fprob1)
         os.remove(fprob2)
     if n_exist:
         print(f'{n_exist} proba files already exist, skipped')
     if no_proba:
-        print(f'WARNING {len(no_proba)} predictions already existed without proba (not recomputed), delete them to '
-              f'get the proba, ex {no_proba[0]}{SEG_EXT}')
+        print(f'WARNING {len(no_proba)} proba files missing, ex {no_proba[0]}.npz')
 
 
 def _cleanup_json_files(output_files, out_prefix):
@@ -724,7 +738,7 @@ def _get_first_stage_paths(output_files, input_is_file, out_prefix, fname_noext)
 def _predict_cascade_fullres(predictor, model_folder, folds, input_files, output_files_first_stage,
                              output_files, save_proba,
                              num_processes_preprocessing, num_processes_segmentation_export):
-    if _outputs_exist(model_folder, output_files):
+    if _outputs_exist(model_folder, output_files, save_proba):
         return
     print(f"runing second cascade on {len(input_files)} first input {input_files[0]}, output {output_files[0]}")
     predictor.initialize_from_trained_model_folder(model_folder, folds)
@@ -831,7 +845,7 @@ def _predict_subregions(predictor, region_model_folders, region_folds, input_fil
         n_small = [0 for _ in region]  # subjects skipped because the region mask is too small
         for k in range(start, min(start + max_subjects_in_memory, len(input_files))):
             todo = [ii for ii in range(len(region))
-                    if not os.path.isfile(_region_pred_name(dirout_list[ii], input_files[k], out_prefix) + SEG_EXT)]
+                    if not _output_done(_region_pred_name(dirout_list[ii], input_files[k], out_prefix), save_proba)]
             if len(todo) == 0:
                 continue
             ti = tio.ScalarImage(input_files[k])
@@ -1002,6 +1016,7 @@ def nn_predict(
     do_merge_regions = do_merge_regions and model_type in ('subregion', 'cascade_subregion')
 
     region_output_files = []  # region predictions (without extension) : probabilities with save_proba
+    tissue_proba_files = output_files  # tissue predictions made with save_proba (Pre_* for model 2)
     # ---- prediction
     if model_type == 'simple':
         _run_prediction(predictor, folder_with_parameter_files, existing_fold,
@@ -1032,6 +1047,7 @@ def nn_predict(
             _run_prediction(predictor, first_model, first_fold,
                             [[i] for i in input_files], output_files_first_stage, save_proba,
                             num_processes_preprocessing, num_processes_segmentation_export)
+            tissue_proba_files = output_files_first_stage
 
         # sub-regions
         if model_type in ('subregion', 'cascade_subregion'):
@@ -1048,7 +1064,7 @@ def nn_predict(
         if os.path.isfile(fargs):
             os.remove(fargs)
     if save_proba:
-        _convert_proba_to_nifti(output_files + region_output_files)
+        _convert_proba_to_nifti(tissue_proba_files + region_output_files)
 
     if do_merge_regions:
         regroup_regions(input_file_or_folder, output_file_or_folder, num_model, regions=regions, lowres=lowres)
