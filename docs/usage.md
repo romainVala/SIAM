@@ -61,7 +61,10 @@ options:
                         or with -o test : siamV04test_res1mm_*), so that the default and the --lowres predictions
                         never share a file. --lowres -r none : tissue only, with -n 1 this is a very light version
                         (ex: for a brain mask)
-  --save_proba          add this flag, to also save 4D model output (probabilities per class)
+  --save_proba          add this flag, to also save 4D model output (probabilities per class) :
+                        proba_<prediction name> for the tissue, and for each sub-region model of -r in its
+                        region folder (pred_reg_*/, on the cropped grid of the region prediction, background
+                        probability 1 outside the region mask)
   --regroup_regions     add this flag to regroup the tissue and sub-region predictions into one label map (All_lab_*)
                         at the end of the prediction (already existing predictions are not recomputed, so it can be
                         rerun with the same -i -o -m options to only regroup). Only the regions of the -r option of

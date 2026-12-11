@@ -481,8 +481,10 @@ class nnUNetPredictorSIAM(nnUNetPredictor):
         return self.predict_from_data_iterator(data_iterator, save_probabilities, num_processes_segmentation_export)
 
     def predict_from_nnunet_arrays(self, arrays, siam_stuffs, output_files_truncated,
-                                   num_processes_preprocessing, num_processes_segmentation_export):
-        """In-memory inputs (output of _tio_to_nnunet) : nothing written on disk except the predictions."""
+                                   num_processes_preprocessing, num_processes_segmentation_export,
+                                   save_probabilities=False):
+        """In-memory inputs (output of _tio_to_nnunet) : nothing written on disk except the predictions
+        (and the probabilities .npz/.pkl if save_probabilities, converted later by _convert_proba_to_nifti)."""
         self._save_output_jsons(os.path.dirname(output_files_truncated[0]))  # needed by regroup_regions
         spacing_zoom = self.plans_manager.plans.get('siam_spacing_zoom')
         auto_zoom_spacing = self.plans_manager.plans.get('siam_auto_zoom_spacing')
@@ -491,7 +493,7 @@ class nnUNetPredictorSIAM(nnUNetPredictor):
         return self.predict_from_list_of_npy_arrays(
             arrays, None, properties, output_files_truncated,
             num_processes=num_processes_preprocessing,
-            save_probabilities=False,
+            save_probabilities=save_probabilities,
             num_processes_segmentation_export=num_processes_segmentation_export)
 
 
@@ -582,7 +584,11 @@ def _run_prediction(predictor, model_folder, folds, input_files_lists, output_fi
 
 
 def _convert_proba_to_nifti(output_files):
-    """npz probabilities are in canonical array space : same back-transformation as write_seg."""
+    """
+    npz probabilities are in canonical array space : same back-transformation as write_seg.
+    Sub-regions : the probabilities are on the cropped grid (as the region prediction), and restricted to the
+    tissue mask as the segmentation in write_seg (outside the mask : background probability 1, others 0).
+    """
     print(f'converting proba npz, in nifti')
     for fo in output_files:
         fprob1, fprob2 = fo + '.npz', fo + '.pkl'
@@ -590,7 +596,14 @@ def _convert_proba_to_nifti(output_files):
             print(f'no proba file {fprob1}, skip')
             continue
         st = load_pickle(fprob2)['siam_stuff']
-        proba = np.load(fprob1)['probabilities'].transpose((0, 3, 2, 1))  # (c,z,y,x) -> (c,x,y,z)
+        proba = np.load(fprob1)['probabilities']  # (c, z, y, x)
+        mask = st.get('tissue_mask')  # (z, y, x) bool, sub-regions only
+        if mask is not None:
+            if mask.shape != proba.shape[1:]:
+                raise ValueError(f'tissue mask shape {mask.shape} != probabilities shape {proba.shape[1:]} for {fo}')
+            proba = proba * mask[None]
+            proba[0] += (~mask).astype(proba.dtype)  # background outside the mask
+        proba = proba.transpose((0, 3, 2, 1))  # (c,z,y,x) -> (c,x,y,z)
         il = tio.LabelMap(tensor=torch.from_numpy(np.ascontiguousarray(proba)), affine=st['canonical_affine'])
         fonew = addprefixtofilenames(fo, 'proba_')[0]
         _canonical_to_original(il, st).save(f'{fonew}{SEG_EXT}')
@@ -789,8 +802,10 @@ def _prepare_region_case(ti, il, reg, dic_lab, crop_to_mask=True, min_voxels=100
 
 def _predict_subregions(predictor, region_model_folders, region_folds, input_files, tissue_seg_files,
                         dirout1, num_processes_preprocessing, num_processes_segmentation_export,out_prefix,
-                        crop_to_mask=True, min_voxels=1000, max_subjects_in_memory=20):
+                        crop_to_mask=True, min_voxels=1000, max_subjects_in_memory=20, save_proba=False):
     """
+    save_proba : also save the probabilities of the region models (npz, converted by _convert_proba_to_nifti
+                 into proba_<prediction name> in the region folder)
     tissue_seg_files : tissue segmentations (without extension) used to define the masks
                        (Pre_* for case 2, cascade full res output for case 4)
     Region inputs are built in memory (nothing written except the predictions).
@@ -840,12 +855,14 @@ def _predict_subregions(predictor, region_model_folders, region_folds, input_fil
                     [c[1] for c in cases[ii]],
                     [c[2] for c in cases[ii]],
                     [_region_pred_name(dirout_list[ii], input_files[c[0]], out_prefix) for c in cases[ii]],
-                    num_processes_preprocessing, num_processes_segmentation_export)
+                    num_processes_preprocessing, num_processes_segmentation_export,
+                    save_probabilities=save_proba)
             finally:
                 predictor.force_no_background = False  # do not pollute the next predictions
         del cases
 
-    return dict(dic_lab=dic_lab, region=region, dirout_list=dirout_list)
+    region_output_files = [_region_pred_name(d, f, out_prefix) for d in dirout_list for f in input_files]
+    return dict(dic_lab=dic_lab, region=region, dirout_list=dirout_list, region_output_files=region_output_files)
 
 
 # ============================================================================
@@ -975,6 +992,7 @@ def nn_predict(
     # no sub-regions : nothing to regroup
     do_merge_regions = do_merge_regions and model_type in ('subregion', 'cascade_subregion')
 
+    region_output_files = []  # region predictions (without extension) : probabilities with save_proba
     # ---- prediction
     if model_type == 'simple':
         _run_prediction(predictor, folder_with_parameter_files, existing_fold,
@@ -1010,8 +1028,10 @@ def nn_predict(
         if model_type in ('subregion', 'cascade_subregion'):
             # case 2 : masks from Pre_* ; case 4 : from the cascade full res output
             tissue_seg_files = output_files_first_stage if model_type == 'subregion' else output_files
-            _predict_subregions(predictor, region_models, region_folds, input_files, tissue_seg_files, dirout1,
-                                num_processes_preprocessing, num_processes_segmentation_export,out_prefix)
+            res = _predict_subregions(predictor, region_models, region_folds, input_files, tissue_seg_files, dirout1,
+                                      num_processes_preprocessing, num_processes_segmentation_export, out_prefix,
+                                      save_proba=save_proba)
+            region_output_files = res['region_output_files']
 
     # ---- post-processing
     if lowres:  # the 1mm tissue is predicted directly in the output folder : nnUNet leaves its args json there
@@ -1019,7 +1039,7 @@ def nn_predict(
         if os.path.isfile(fargs):
             os.remove(fargs)
     if save_proba:
-        _convert_proba_to_nifti(output_files)
+        _convert_proba_to_nifti(output_files + region_output_files)
 
     if do_merge_regions:
         regroup_regions(input_file_or_folder, output_file_or_folder, num_model, regions=regions, lowres=lowres)

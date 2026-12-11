@@ -64,7 +64,10 @@ def main():
                              "with -n 1 this is a very light version (ex: for a brain mask)")
 
     parser.add_argument('--save_proba', action='store_true', required=False,
-                        help="add this flag, to also save 4D model output (probabilities per class) ")
+                        help="add this flag, to also save 4D model output (probabilities per class) : proba_<prediction name> "
+                             "for the tissue, and for each sub-region model of -r in its region folder (pred_reg_*/, "
+                             "on the cropped grid of the region prediction, background probability 1 outside the "
+                             "region mask)")
     parser.add_argument('--regroup_regions', action='store_true', required=False,
                         help="add this flag to regroup the tissue and sub-region predictions into one label map "
                              "(All_lab_*) at the end of the prediction (already existing predictions are "
