@@ -410,12 +410,12 @@ def get_model_path_and_fold(num_model: int, regions='all', nb_fold=0, lowres=Fal
     if lowres and num_model != 4:
         raise ValueError('--lowres is only available for model 4 (-m 4)')
 
-    if num_model==4: #next release region predictions, from hugging face
+    if (num_model==4) | (num_model==0): #next release region predictions, from hugging face
         res_folder = get_v04_model_folders(siam_model_dir, regions=regions, nb_fold=nb_fold,
                                            lowres=lowres, download=download)
         out_prefix = 'siamV04'
 
-    elif num_model==0: #get it from zenodo
+    elif num_model==3: #get it from zenodo
         # the link where to get zip version of the models
         ZENODO_DOWNLOAD_URL = 'https://zenodo.org/records/17733431/files/pred_DS108_LcsfP_Ano.tar.gz?download=1'
         res_folder = os.path.join(siam_model_dir, 'v0.3','pred_DS108_LcsfP_Ano')
