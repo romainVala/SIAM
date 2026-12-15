@@ -8,6 +8,27 @@ Trained on synthetic data, it can therefore process any 3D human head volume (T1
 Compared to other models trained on synthetic data, we train on a small number of subjects, but with a high anatomical
 quality of the input labels: we therefore aim to improve both the precision and the consistency with the image tissue contrast.
 
+If useful, please cite (and maybe add a star here)
+> Valabregue, R., Khemir, I., Bardinet, E., Rousseau, F., Auzias, G. & Dorent R. (2026).
+> _SIAM : Head and Brain MRI Segmentation from Few High-Quality Templates via Synthetic Training._
+> ArXiv. [https://arxiv.org/abs/2605.02737](https://arxiv.org/abs/2605.02737)
+
+## Documentation
+
+- [Installation](docs/installation.md) : local install with pip, Docker / Singularity, Apple Silicon, memory needs (GPU / CPU)
+- [How to use it](docs/usage.md) : basic commands, model weights, specific options
+- [Previous models](docs/models.md) : models 1, 2 and 3
+
+Quick start:
+```bash
+pip install -e .            # from the cloned repository (installs nnU-Net >= 2.9, needed by model 4)
+siam-pred -i INPUT_FILENAME -m 4
+```
+
+![SIAM model 4, Allen gray matter parcellation](docs/images/SIAM_all_label_T2_Allen.jpg)
+
+![SIAM model 4, BrainColor (AssN) gray matter parcellation](docs/images/SIAM_all_label_T2_AssN.jpg)
+
 ## Model 4 (default, `-m 4` or `-m 0`) : from tissues to regions
 
 **Predicted labels** (~370 labels, left / right separated, full list in
@@ -21,7 +42,7 @@ used for training:
   central canal of medulla oblongata have been omitted
 - 2 different gray matter parcellations : Allen (53 regions per hemisphere) or BrainColor (50 regions per hemisphere,
   [DKT protocol](https://mindboggle.info/braincolor/), trained from [VolBrain-AssemblyNet](https://github.com/volBrain-net/AssemblyNet)
-  labels, noted AssN), as illustrated below
+  labels, noted AssN), as illustrated above
 - [DeepCERES](https://volbrain.net/services/DeepCERES) : cerebellum lobules
 - extra-cerebral labels (skull, vertebrae, eyes, muscles, fat, skin, vessels ...) : manual segmentations, as described
   in the [paper](https://arxiv.org/abs/2605.02737), on the same data as models 2 and 3 (vessels and skull)
@@ -39,27 +60,6 @@ Trained on the same 5 subjects as model 2 (without MIDA), with the Allen labels.
 
 See [How to use it](docs/usage.md) for the options (`-r`, `--lowres`, `--regroup_regions`, `--slicer_scene` ...).
 [Previous models](docs/models.md) : models 1, 2 and 3.
-
-If useful, please cite (and maybe add a star here)
-> Valabregue, R., Khemir, I., Bardinet, E., Rousseau, F., Auzias, G. & Dorent R. (2026).
-> _SIAM : Head and Brain MRI Segmentation from Few High-Quality Templates via Synthetic Training._
-> ArXiv. [https://arxiv.org/abs/2605.02737](https://arxiv.org/abs/2605.02737)
-
-![SIAM model 4, Allen gray matter parcellation](docs/images/SIAM_all_label_T2_Allen.jpg)
-
-![SIAM model 4, BrainColor (AssN) gray matter parcellation](docs/images/SIAM_all_label_T2_AssN.jpg)
-
-## Documentation
-
-- [Installation](docs/installation.md) : local install with pip, Docker / Singularity, Apple Silicon, memory needs (GPU / CPU)
-- [How to use it](docs/usage.md) : basic commands, model weights, specific options
-- [Previous models](docs/models.md) : models 1, 2 and 3
-
-Quick start:
-```bash
-pip install -e .            # from the cloned repository (installs nnU-Net >= 2.9, needed by model 4)
-siam-pred -i INPUT_FILENAME -m 4
-```
 
 ## Thanks
 We thank the [nnU-Net](https://github.com/MIC-DKFZ/nnUNet) team for providing the training framework,
