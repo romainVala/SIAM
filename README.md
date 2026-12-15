@@ -11,24 +11,24 @@ Trained on synthetic data, it can therefore process any 3D human head volume (T1
 
 The current version performs **tissue segmentation**, at 0.75 mm
 
-- **Model 1** (-m 1) is performing a 39 regions segmentation task, as illustrated in the figure. It is an old version trained on 3 subjects, a first attempt to get for extra-cerebral (use m 4 instead) [labels](labels.json) 
+- **Model 1** (-m 1) performs a 39-region segmentation task, as illustrated in the figure. It is an old version trained on 3 subjects, a first attempt at extra-cerebral [labels](labels.json) (use -m 4 instead) 
 
-- **Model 2** (-m 2) has been well evaluated on healthy subject [here](https://arxiv.org/abs/2605.02737), trained from 6 high-quality templates it shows great performance in healthy brain for tissue segmentation (12 brain tissue + head\/skull\/dura matter\/vessel)
+- **Model 2** (-m 2) has been well evaluated on healthy subjects [here](https://arxiv.org/abs/2605.02737), trained from 6 high-quality templates it shows great performance in healthy brain for tissue segmentation (12 brain tissues + head\/skull\/dura mater\/vessel)
 
 - **Model 3** (-m 3), extends siam's v2 robustness toward anatomical **anomalies**, which are segmented as an extra [Label](labels.json).  
 
-- **Model 4** (default, -m 4 or -m 0) - Allen region model - "From tissue to Regions" propose a hierachical task, first a tissue segmentation, then for each tissue a subregion segmentation, constrained by the tissue.  
-The tissue model is now working at **0.5 mm** with a cascade network (1 mm then 0.5 mm) followed by a constrained sub-region models.  
-Gray and white matter, deep nuclei subregions are trained from the AllenBrain ( [Allen Human Reference Atlas - 3D](https://community.brain-map.org/t/allen-human-reference-atlas-3d-2020-new/405) )  
-For Gray matter, a second parcellation (AssN) is proposed : [BrainColor](https://mindboggle.info/braincolor/) (DKT Desikan-Killiany-Tourville protocol). noted here AssN as we trained from [VolBrain-AssemblyNet](https://github.com/volBrain-net/AssemblyNet) labels  
-Cerebelum subregion are trained from [DeepCERES](https://volbrain.net/services/DeepCERES)
+- **Model 4** (default, -m 4 or -m 0) - Allen region model - "From tissue to Regions" proposes a hierarchical task, first a tissue segmentation, then for each tissue a subregion segmentation, constrained by the tissue.  
+The tissue model is now working at **0.5 mm** with a cascade network (1 mm then 0.5 mm) followed by constrained sub-region models.  
+Gray matter, white matter and deep nuclei subregions are trained from the Allen Brain atlas ( [Allen Human Reference Atlas - 3D](https://community.brain-map.org/t/allen-human-reference-atlas-3d-2020-new/405) )  
+For Gray matter, a second parcellation (AssN) is proposed : [BrainColor](https://mindboggle.info/braincolor/) (DKT Desikan-Killiany-Tourville protocol), noted here AssN as we trained from [VolBrain-AssemblyNet](https://github.com/volBrain-net/AssemblyNet) labels  
+Cerebellum subregions are trained from [DeepCERES](https://volbrain.net/services/DeepCERES)
 [How to use it](docs/usage.md). 
   
 
-If usefull, please cite (and may be add a star here)
+If useful, please cite (and maybe add a star here)
 > Valabregue, R., Khemir, I., Bardinet, E., Rousseau, F., Auzias, G. & Dorent R. (2026).
 > _SIAM : Head and Brain MRI Segmentation from Few High-Quality Templates via Synthetic Training._
-> ArXiv. [https://arxiv.org/abs/2605.02737)
+> ArXiv. [https://arxiv.org/abs/2605.02737](https://arxiv.org/abs/2605.02737)
 
 ![SIAM](https://github.com/user-attachments/assets/ef94239e-60fe-463c-94f3-88b85fced7d4)
 
@@ -49,9 +49,9 @@ and we built this inference tool based on [HD-BET](https://github.com/MIC-DKFZ/H
 
 We thank B. Billot and E. Iglesias for their original [SynthSeg](https://github.com/BBillot/SynthSeg) method:
 training on synthetic data enables robust, contrast-agnostic segmentation models.
-It worth the try, and we are still working to improve it, adding more tissue, being robust to anomalies
+It is worth the try, and we are still working to improve it, adding more tissues and robustness to anomalies.
 
-Thanks to Fernando and its [torchio](https://github.com/TorchIO-project/torchio) lib ! my favorite 3D augmentation tools which we used to build the generative model.
+Thanks to Fernando and the [torchio](https://github.com/TorchIO-project/torchio) library! My favorite 3D augmentation tool, which we used to build the generative model.
 
 
 ## Contributors ✨
@@ -75,4 +75,4 @@ Thanks goes to these wonderful people ([emoji key](https://allcontributors.org/d
 
 <!-- ALL-CONTRIBUTORS-LIST:END -->
 
-This project follows the [all-contributors](https://github.com/all-contributors/all-contributors) specification. Contributions of any kind welcome!
+This project follows the [all-contributors](https://github.com/all-contributors/all-contributors) specification. Contributions of any kind are welcome!

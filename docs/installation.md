@@ -45,7 +45,7 @@
 
    `pip install -e .` also installs the right nnU-Net version (a pinned commit of the nnU-Net GitHub master, see
    [nnU-Net version](#nnu-net-version)), replacing an older nnunetv2 already installed in the environment.
-   When testing on windows, I had to remove the -e flag ... (no idea why)
+   When testing on Windows, I had to remove the -e flag... (no idea why)
 
 3. The model weights are downloaded the first time you run a prediction, see [Model weights](usage.md#model-weights)
    (download location, shared install with `SIAM_MODEL_DIR`).
@@ -96,7 +96,7 @@ To be tested:
 siam-pred -i INPUT_FILENAME -device mps -nbworker 1
 ```
 
-Alternatively, you can try [MedMLX](https://medmlx.org/models/siam/) who reimplement the model's inference inside their tool.
+Alternatively, you can try [MedMLX](https://medmlx.org/models/siam/), which reimplements the model's inference inside their tool.
 
 ## Memory needs
 
