@@ -47,6 +47,9 @@ used for training:
 - extra-cerebral labels (skull, vertebrae, eyes, muscles, fat, skin, vessels ...) : manual segmentations, as described
   in the [paper](https://arxiv.org/abs/2605.02737), on the same data as models 2 and 3 (vessels and skull)
 - one anomaly label (`-r Lesion`, optional)
+- complete label list of each model, with the label values predicted by nnU-Net, in
+  [SIAMpred/labels/models_labels](SIAMpred/labels/models_labels) : `tissue.json` for the tissue task and
+  `reg_<region>.json` for each sub-region model (`reg_GM_Allen.json`, `reg_GM_AssN.json`, `reg_WM.json` ...)
 
 **What's new**
 - **high resolution** : the segmentation is computed at **0.5 mm** (a 1 mm `--lowres` version is also available)

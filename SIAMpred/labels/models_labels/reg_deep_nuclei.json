@@ -1,0 +1,41 @@
+{
+    "channel_names": {
+        "0": "T1",
+        "1": "mask"
+    },
+    "labels": {
+        "background": 0,
+        "R_head_of_caudate": 1,
+        "L_head_of_caudate": 2,
+        "R_body_of_caudate": 3,
+        "L_body_of_caudate": 4,
+        "R_tail_of_caudate": 5,
+        "L_tail_of_caudate": 6,
+        "R_putamen": 7,
+        "L_putamen": 8,
+        "R_nucleus_accumbens": 9,
+        "L_nucleus_accumbens": 10,
+        "R_claustrum": 11,
+        "L_claustrum": 12,
+        "R_basal_forebrain": 13,
+        "L_basal_forebrain": 14,
+        "R_septal_nuclei": 15,
+        "L_septal_nuclei": 16,
+        "R_bed_nucleus_of_stria_terminalis": 17,
+        "L_bed_nucleus_of_stria_terminalis": 18,
+        "R_posteroventral_putamen": 19,
+        "L_posteroventral_putamen": 20,
+        "R_external_segment_of_globus_pallidus": 21,
+        "L_external_segment_of_globus_pallidus": 22,
+        "R_internal_segment_of_globus_pallidus": 23,
+        "L_internal_segment_of_globus_pallidus": 24,
+        "R_RU": 25,
+        "L_RU": 26,
+        "R_SN": 27,
+        "L_SN": 28,
+        "R_STN": 29,
+        "L_STN": 30
+    },
+    "numTraining": 7878,
+    "file_ending": ".nii.gz"
+}

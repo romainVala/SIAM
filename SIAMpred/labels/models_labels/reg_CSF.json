@@ -1,0 +1,39 @@
+{
+    "channel_names": {
+        "0": "T1",
+        "1": "mask"
+    },
+    "labels": {
+        "background": 0,
+        "R_CSF": 1,
+        "L_CSF": 2,
+        "R_Dura": 3,
+        "L_Dura": 4,
+        "R_vascular_brain": 5,
+        "L_vascular_brain": 6,
+        "R_anterior_horn_of_lateral_ventricle": 7,
+        "L_anterior_horn_of_lateral_ventricle": 8,
+        "R_body_of_lateral_ventricle": 9,
+        "L_body_of_lateral_ventricle": 10,
+        "R_atrium_of_lateral_ventricle": 11,
+        "L_atrium_of_lateral_ventricle": 12,
+        "R_posterior_horn_of_lateral_ventricle": 13,
+        "L_posterior_horn_of_lateral_ventricle": 14,
+        "R_inferior_horn_of_lateral_ventricle": 15,
+        "L_inferior_horn_of_lateral_ventricle": 16,
+        "R_third_ventricle": 17,
+        "L_third_ventricle": 18,
+        "R_cerebral_aqueduct": 19,
+        "L_cerebral_aqueduct": 20,
+        "R_fourth_ventricle": 21,
+        "L_fourth_ventricle": 22,
+        "R_choroid_anterior_horn_of_lateral_ventricle": 23,
+        "L_choroid_anterior_horn_of_lateral_ventricle": 24,
+        "R_choroid_body_of_lateral_ventricle": 25,
+        "L_choroid_body_of_lateral_ventricle": 26,
+        "R_choroid_atrium_of_lateral_ventricle": 27,
+        "L_choroid_atrium_of_lateral_ventricle": 28
+    },
+    "numTraining": 6114,
+    "file_ending": ".nii.gz"
+}

@@ -1,0 +1,39 @@
+{
+    "channel_names": {
+        "0": "T1",
+        "1": "mask"
+    },
+    "labels": {
+        "background": 0,
+        "R_vascular_head": 1,
+        "L_vascular_head": 2,
+        "R_Muscles_Superior": 3,
+        "L_Muscles_Superior": 4,
+        "R_FAT_SKIN": 5,
+        "L_FAT_SKIN": 6,
+        "R_skin_epidermis": 7,
+        "L_skin_epidermis": 8,
+        "R_nerve_II_optic": 9,
+        "L_nerve_II_optic": 10,
+        "R_Eye_muscle": 11,
+        "L_Eye_muscle": 12,
+        "R_Eye_Fat": 13,
+        "L_Eye_Fat": 14,
+        "R_Eye_ball": 15,
+        "L_Eye_ball": 16,
+        "R_head_gland": 17,
+        "L_head_gland": 18,
+        "R_BodyOther": 19,
+        "L_BodyOther": 20,
+        "R_BodyFat": 21,
+        "L_BodyFat": 22,
+        "R_CSF_head": 23,
+        "L_CSF_head": 24,
+        "R_Dura_head": 25,
+        "L_Dura_head": 26,
+        "R_WM_head": 27,
+        "L_WM_head": 28
+    },
+    "numTraining": 6114,
+    "file_ending": ".nii.gz"
+}

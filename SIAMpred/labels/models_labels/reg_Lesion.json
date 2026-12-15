@@ -1,0 +1,12 @@
+{
+    "channel_names": {
+        "0": "T1",
+        "1": "seg8Tissue"
+    },
+    "labels": {
+        "background": 0,
+        "lesion": 1
+    },
+    "numTraining": 9438,
+    "file_ending": ".nii.gz"
+}
