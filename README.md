@@ -27,17 +27,15 @@ used for training:
   in the [paper](https://arxiv.org/abs/2605.02737), on the same data as models 2 and 3 (vessels and skull)
 - one anomaly label (`-r Lesion`, optional)
 
-**Strengths**
+**What's new**
 - **high resolution** : the segmentation is computed at **0.5 mm** (a 1 mm `--lowres` version is also available)
-- robust to contrast, resolution and pathology : any MRI contrast or CT, no need for a T1
-- whole head, not only the brain
-- modular : choose the regions you need with `-r`, only those models are downloaded
-- anomalies : unlike model 3, the anomaly detection is now optional and separated from the tissue labeling, so one
+- **hierarchical task** : first a tissue segmentation, then for each tissue a sub-region segmentation, constrained by
+  the tissue, with a modular choice of the regions (`-r`, only those models are downloaded)
+- **anomalies** : unlike model 3, the anomaly detection is now optional and separated from the tissue labeling, so one
   gets the full tissue labeling even in presence of anomalies, and the Lesion model gives the anomaly localisation
 
-**How it works** : the task is hierarchical, first a tissue segmentation, then for each tissue a sub-region
-segmentation, constrained by the tissue. The tissue model is a cascade network (1 mm then 0.5 mm), followed by the
-sub-region models. Trained on the same 5 subjects as model 2 (without MIDA), with the Allen labels.
+**How it works** : the tissue model is a cascade network (1 mm then 0.5 mm), followed by the sub-region models.
+Trained on the same 5 subjects as model 2 (without MIDA), with the Allen labels.
 
 See [How to use it](docs/usage.md) for the options (`-r`, `--lowres`, `--regroup_regions`, `--slicer_scene` ...).
 [Previous models](docs/models.md) : models 1, 2 and 3.
