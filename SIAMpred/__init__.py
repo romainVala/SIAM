@@ -1,3 +1,3 @@
 __author__ = """Romain Valabregue"""
 __email__ = 'vla.romain@gmail.com'
-__version__ = '0.4.0'
+__version__ = '0.4'

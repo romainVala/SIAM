@@ -1,6 +1,6 @@
 [project]
 name = "siam-pred"
-version = "0.4.0"
+dynamic = ["version"]  # from SIAMpred/__init__.py (__version__)
 description = "Tool for brain Segmentation (full Head) "
 readme = "README.md"
 requires-python = ">=3.11"  # nnU-Net >= 2.9 needs python >= 3.11
@@ -35,6 +35,9 @@ dependencies = [
 [build-system]
 requires = ["setuptools>=61.0", "wheel"]
 build-backend = "setuptools.build_meta"
+
+[tool.setuptools.dynamic]
+version = {attr = "SIAMpred.__version__"}
 
 [tool.setuptools.packages.find]
 where = ["."]
