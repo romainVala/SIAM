@@ -8,7 +8,7 @@
 - nnU-Net (`nnunetv2`) >= 2.9 for model 4: its weights are `.safetensors` files, that older nnU-Net versions
   (2.8.1 and before, the latest on PyPI) cannot read. See [nnU-Net version](#nnu-net-version)
 - a GPU with more than 12 GB of memory is recommended; CPU works but is much slower (see [Memory needs](#memory-needs))
-- disk space for the model weights: ~5 GB for the default model, up to ~20 GB for `-m 4`
+- disk space for the model weights: ~15 GB for the default model 4 (all regions), ~20 GB with the `--lowres` models too, ~5 GB for model 3
   (see [Model weights](usage.md#model-weights))
 
 ## Local installation
@@ -54,7 +54,7 @@
 
 The model 4 (v0.4) weights are stored as `.safetensors` checkpoints, which are only read by nnU-Net >= 2.9.
 nnU-Net 2.9 is not on PyPI yet, so `pyproject.toml` (and the `Dockerfile`) install a pinned commit of the
-nnU-Net master, which requires python >= 3.11. Model 3 (`-m 0`, `.pth` checkpoints) works with any nnU-Net >= 2.5.1.
+nnU-Net master, which requires python >= 3.11. Model 3 (`-m 3`, `.pth` checkpoints) works with any nnU-Net >= 2.5.1.
 
 With an older nnunetv2 already installed in the environment, model 4 stops with an error message that gives the
 upgrade command.
@@ -103,7 +103,7 @@ Alternatively, you can try [MedMLX](https://medmlx.org/models/siam/), which reim
 Execution time and memory usage depend on the input Field Of View (FOV), not much on the input resolution
 (the image is resampled to the model resolution). Values below are for a large FOV covering the neck (166x240x256 mm³).
 
-| | model 3 (`-m 0`) | model 4 (`-m 4`) |
+| | model 3 (`-m 3`) | model 4 (`-m 4`, default) |
 |---|---|---|
 | GPU | > 12 GB of GPU memory | to be measured |
 | CPU, `-nbworker 8` | ~25 min, ~20 GB of RAM | to be measured |

@@ -3,27 +3,52 @@
 [![All Contributors](https://img.shields.io/badge/all_contributors-2-orange.svg?style=flat-square)](#contributors-)
 <!-- ALL-CONTRIBUTORS-BADGE:END -->
 
-> **SIAM v4 is there** (`-m 4`): tissue segmentation at 0.5 mm plus sub-region models (GM parcellations, WM, deep nuclei, thalamus, head, skull, lesion ...).
-> It is available now and will soon become the default model. See [How to use it](docs/usage.md).
+> **NEW version: model 4** (`-m 4`, now the default) : whole head segmentation in ~370 labels at 0.5 mm, from tissues to
+> brain regions (cortical parcellations, white matter, deep nuclei, thalamus, cerebellum), skull, head and lesions.
+> See [How to use it](docs/usage.md).
 
-SIAM : **Segment It All Model** a head tissue segmentation model designed to be robust to contrast, resolution, and **pathology**.
+SIAM : **Segment It All Model** a head segmentation model designed to be robust to contrast, resolution, and **pathology**.
 Trained on synthetic data, it can therefore process any 3D human head volume (T1, T2, FLAIR, etc., and even CT).
 
-The current version performs **tissue segmentation**, at 0.75 mm
+## Model 4 (default, `-m 4` or `-m 0`) : from tissues to regions
 
-- **Model 1** (-m 1) performs a 39-region segmentation task, as illustrated in the figure. It is an old version trained on 3 subjects, a first attempt at extra-cerebral [labels](labels.json) (use -m 4 instead) 
+**Predicted labels** (left / right separated, full list in [All_lab_Allen_remaps.csv](SIAMpred/labels/All_lab_Allen_remaps.csv)):
+- 8 tissues : gray matter, white matter, thalamus, deep nuclei, cerebellum, CSF, skull, head
+- gray matter : two cortical parcellations to choose from, Allen (53 regions per hemisphere) or
+  DKT / BrainColor (50 regions per hemisphere)
+- white matter and brainstem (corpus callosum, fornix, peduncles, pons, medulla ...), thalamic and hypothalamic
+  nuclei, deep nuclei (caudate, putamen, pallidum, claustrum, amygdala, hippocampus, substantia nigra, red nucleus,
+  subthalamic nucleus ...), cerebellum lobules and nuclei, ventricles and choroid plexus
+- extra-cerebral : skull (with diploe), vertebrae, maxilla, nasal cavity, ears, eyes, optic nerves, muscles, fat,
+  skin, vessels, dura, pituitary gland
+- lesions (`-r Lesion`) : multiple sclerosis lesions, tumor (core, necrosis, enhancing) and edema
 
-- **Model 2** (-m 2) has been well evaluated on healthy subjects [here](https://arxiv.org/abs/2605.02737), trained from 6 high-quality templates it shows great performance in healthy brain for tissue segmentation (12 brain tissues + head\/skull\/dura mater\/vessel)
+**Strengths**
+- **high resolution** : the segmentation is computed at **0.5 mm** (a 1 mm `--lowres` version is also available)
+- robust to contrast, resolution and pathology : any MRI contrast or CT, no need for a T1
+- whole head, not only the brain
+- modular : choose the regions you need with `-r`, only those models are downloaded
 
-- **Model 3** (-m 3), extends siam's v2 robustness toward anatomical **anomalies**, which are segmented as an extra [Label](labels.json).  
+**Technical details**
+The task is hierarchical : first a tissue segmentation, then for each tissue a sub-region segmentation, constrained by
+the tissue. The tissue model is a cascade network (1 mm then 0.5 mm), followed by the sub-region models.
+- gray matter, white matter and deep nuclei sub-regions are trained from the Allen Brain atlas
+  ([Allen Human Reference Atlas - 3D](https://community.brain-map.org/t/allen-human-reference-atlas-3d-2020-new/405))
+- the second gray matter parcellation, noted AssN, follows the [BrainColor](https://mindboggle.info/braincolor/)
+  protocol (DKT, Desikan-Killiany-Tourville), trained from [VolBrain-AssemblyNet](https://github.com/volBrain-net/AssemblyNet) labels
+- cerebellum sub-regions are trained from [DeepCERES](https://volbrain.net/services/DeepCERES)
 
-- **Model 4** (default, -m 4 or -m 0) - Allen region model - "From tissue to Regions" proposes a hierarchical task, first a tissue segmentation, then for each tissue a subregion segmentation, constrained by the tissue.  
-The tissue model is now working at **0.5 mm** with a cascade network (1 mm then 0.5 mm) followed by constrained sub-region models.  
-Gray matter, white matter and deep nuclei subregions are trained from the Allen Brain atlas ( [Allen Human Reference Atlas - 3D](https://community.brain-map.org/t/allen-human-reference-atlas-3d-2020-new/405) )  
-For Gray matter, a second parcellation (AssN) is proposed : [BrainColor](https://mindboggle.info/braincolor/) (DKT Desikan-Killiany-Tourville protocol), noted here AssN as we trained from [VolBrain-AssemblyNet](https://github.com/volBrain-net/AssemblyNet) labels  
-Cerebellum subregions are trained from [DeepCERES](https://volbrain.net/services/DeepCERES)
-[How to use it](docs/usage.md). 
-  
+See [How to use it](docs/usage.md) for the options (`-r`, `--lowres`, `--regroup_regions`, `--slicer_scene` ...).
+
+## Previous models
+
+- **Model 3** (`-m 3`) extends SIAM v2 robustness toward anatomical **anomalies**, which are segmented as an extra [label](labels.json).
+  Tissue segmentation at 0.75 mm.
+- **Model 2** (`-m 2`) has been well evaluated on healthy subjects ([paper](https://arxiv.org/abs/2605.02737)). Trained
+  from 6 high-quality templates, it shows great performance on healthy brains for tissue segmentation
+  (12 brain tissues + head\/skull\/dura mater\/vessel), at 0.75 mm.
+- **Model 1** (`-m 1`) performs a 39-region segmentation task, as illustrated in the figure. It is an old version
+  trained on 3 subjects, a first attempt at extra-cerebral [labels](labels.json) (use `-m 4` instead).
 
 If useful, please cite (and maybe add a star here)
 > Valabregue, R., Khemir, I., Bardinet, E., Rousseau, F., Auzias, G. & Dorent R. (2026).
