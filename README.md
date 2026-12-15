@@ -44,7 +44,7 @@ If useful, please cite (and maybe add a star here)
 > _SIAM : Head and Brain MRI Segmentation from Few High-Quality Templates via Synthetic Training._
 > ArXiv. [https://arxiv.org/abs/2605.02737](https://arxiv.org/abs/2605.02737)
 
-![SIAM model 4](docs/images/SIAM_all_label_GM_T2_AssN_apercu.png)
+![SIAM model 4](docs/images/SIAM_all_label_GM_T2_AssN_apercu.jpg)
 
 ## Documentation
 
