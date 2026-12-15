@@ -61,6 +61,24 @@ upgrade command.
 
 ## Docker or Singularity
 
+### Use the image from Docker Hub
+Ready-made images are published as [`romainvalabregue/siam`](https://hub.docker.com/r/romainvalabregue/siam):
+
+| tag | content |
+|---|---|
+| `gpu`, `latest` | latest release, GPU (CUDA 12.6: Pascal to Hopper cards), ~7.5 GB |
+| `cpu` | latest release, CPU only, ~1.6 GB |
+| `v0.4-gpu`, `v0.4-cpu` | fixed version 0.4 |
+
+   ```bash
+   docker pull romainvalabregue/siam:gpu     # or :cpu
+   ```
+Then run it as below (replace `siam:gpu` by `romainvalabregue/siam:gpu`), or convert it for Singularity / Apptainer:
+   ```bash
+   singularity build siam.sif docker://romainvalabregue/siam:gpu
+   ```
+These images are built for x86_64 (amd64). For a recent card (Blackwell, RTX 50xx) or a Mac, build the image yourself.
+
 ### Build the image
 The same `Dockerfile` builds a GPU or a CPU image (the CPU one is much smaller):
    ```bash
