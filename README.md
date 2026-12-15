@@ -16,12 +16,14 @@ Trained on synthetic data, it can therefore process any 3D human head volume (T1
 [All_lab_Allen_remaps.csv](SIAMpred/labels/All_lab_Allen_remaps.csv)). The label spaces are defined by the templates
 used for training:
 - 8 tissues : gray matter, white matter, thalamus, deep nuclei, cerebellum, CSF, skull, head
-- [Allen Human Reference Atlas - 3D](https://community.brain-map.org/t/allen-human-reference-atlas-3d-2020-new/405) :
-  gray matter (53 regions per hemisphere), white matter and brainstem, deep nuclei
-- [BrainColor](https://mindboggle.info/braincolor/) (DKT protocol), from [VolBrain-AssemblyNet](https://github.com/volBrain-net/AssemblyNet)
-  labels, noted AssN : a second gray matter parcellation (50 regions per hemisphere)
+- 2 different gray matter parcellations : [Allen](docs/images/SIAM_all_label_T2_Allen.EXT) (53 regions per hemisphere)
+  or [BrainColor](docs/images/SIAM_all_label_T2_AssN.EXT) (50 regions per hemisphere, [DKT protocol](https://mindboggle.info/braincolor/),
+  trained from [VolBrain-AssemblyNet](https://github.com/volBrain-net/AssemblyNet) labels, noted AssN)
+- [Allen Human Reference Atlas - 3D (2020)](https://community.brain-map.org/t/allen-human-reference-atlas-3d-2020-new/405) :
+  Allen gray matter parcellation, white matter and brainstem, deep nuclei, thalamic nuclei, ventricles
 - [DeepCERES](https://volbrain.net/services/DeepCERES) : cerebellum lobules
-- thalamic nuclei, ventricles, and extra-cerebral labels (skull, vertebrae, eyes, muscles, fat, skin, vessels ...)
+- extra-cerebral labels (skull, vertebrae, eyes, muscles, fat, skin, vessels ...) : manual segmentations, as described
+  in the [paper](https://arxiv.org/abs/2605.02737), on the same data as models 2 and 3 (vessels and skull)
 - one anomaly label (`-r Lesion`, optional)
 
 **Strengths**
@@ -44,7 +46,9 @@ If useful, please cite (and maybe add a star here)
 > _SIAM : Head and Brain MRI Segmentation from Few High-Quality Templates via Synthetic Training._
 > ArXiv. [https://arxiv.org/abs/2605.02737](https://arxiv.org/abs/2605.02737)
 
-![SIAM model 4](docs/images/SIAM_all_label_GM_T2_AssN_apercu.jpg)
+![SIAM model 4, Allen gray matter parcellation](docs/images/SIAM_all_label_T2_Allen.EXT)
+
+![SIAM model 4, BrainColor (AssN) gray matter parcellation](docs/images/SIAM_all_label_T2_AssN.EXT)
 
 ## Documentation
 
