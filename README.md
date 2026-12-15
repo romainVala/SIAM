@@ -3,33 +3,21 @@
 [![All Contributors](https://img.shields.io/badge/all_contributors-2-orange.svg?style=flat-square)](#contributors-)
 <!-- ALL-CONTRIBUTORS-BADGE:END -->
 
-> **SIAM v4 is there** (`-m 4`): tissue segmentation at 0.5 mm plus sub-region models (GM parcellations, WM, deep nuclei, thalamus, head, skull, lesion ...).
-> It is available now and will soon become the default model. See [How to use it](docs/usage.md).
+SIAM : **Segment It All Model** a head segmentation model designed to be robust to contrast, resolution, and **pathology**.
+Trained on **synthetic data**, it can therefore process any 3D human head volume (T1, T2, FLAIR, ... CT).
+Compared to other models trained on synthetic data, we train on a small number of subjects, but with a high anatomical
+quality of the input labels: we therefore aim to improve both the precision and the consistency with the image tissue contrast.
 
-SIAM : **Segment It All Model** a head tissue segmentation model designed to be robust to contrast, resolution, and **pathology**.
-It can process any 3D human head volume (T1, T2, FLAIR, etc., and even CT).
-
-The current version performs **tissue segmentation**, at 0.75 mm
-
-- **Model 1** (-m 1) is performing a 39 regions segmentation task, as illustrated in the figure. It is an old version trained on 3 subjects, but may be interesting for extra-cerebral [labels](labels.json) 
-
-- **Model 2** (-m 2) is described [here](https://arxiv.org/abs/2605.02737), trained from 6 high-quality templates it shows great performance in healthy brain for tissue segmentation (12 brain tissue + head\/skull\/dura matter\/vessel)
-
-- **Model 3** (default or -m 0), extends siam's v2 robustness toward anatomical **anomalies**, which are segmented as an extra [Label](labels.json).  
-
-- **Model 4** (-m 4, soon the default) : a cascade tissue model (1 mm then 0.5 mm) followed by sub-region models, see [How to use it](docs/usage.md).
-
-If usefull, please cite (and may be add a star here)
+If useful, please cite (and maybe add a star here)
 > Valabregue, R., Khemir, I., Bardinet, E., Rousseau, F., Auzias, G. & Dorent R. (2026).
 > _SIAM : Head and Brain MRI Segmentation from Few High-Quality Templates via Synthetic Training._
-> ArXiv. [https://arxiv.org/abs/2605.02737)
-
-![SIAM](https://github.com/user-attachments/assets/ef94239e-60fe-463c-94f3-88b85fced7d4)
+> ArXiv. [https://arxiv.org/abs/2605.02737](https://arxiv.org/abs/2605.02737)
 
 ## Documentation
 
 - [Installation](docs/installation.md) : local install with pip, Docker / Singularity, Apple Silicon, memory needs (GPU / CPU)
 - [How to use it](docs/usage.md) : basic commands, model weights, specific options
+- [Previous models](docs/models.md) : models 1, 2 and 3
 
 Quick start:
 ```bash
@@ -37,15 +25,53 @@ pip install -e .            # from the cloned repository (installs nnU-Net >= 2.
 siam-pred -i INPUT_FILENAME -m 4
 ```
 
+![SIAM model 4, Allen gray matter parcellation](docs/images/SIAM_all_label_T2_Allen.jpg)
+
+![SIAM model 4, BrainColor (AssN) gray matter parcellation](docs/images/SIAM_all_label_T2_AssN.jpg)
+
+## Model 4 (default, `-m 4` or `-m 0`) : from tissues to regions
+
+**Predicted labels** (~370 labels, left / right separated, full list in
+[All_lab_Allen_remaps.csv](SIAMpred/labels/All_lab_Allen_remaps.csv)):
+- **The tissue task** : 8 tissues, gray matter, white matter, thalamus, deep nuclei, cerebellum, CSF, skull, head
+- [Allen Human Reference Atlas - 3D (2020)](https://community.brain-map.org/t/allen-human-reference-atlas-3d-2020-new/405),
+  133 of the 141 original structures : Allen gray matter parcellation, white matter and brainstem, deep nuclei,
+  hippocampus (3 sub-regions) and amygdala (10 sub-regions), thalamic nuclei, ventricles. The cerebellar cortex is
+  replaced by the DeepCERES lobules ; olfactory bulb, olfactory tubercle, olfactory tract, mammillothalamic tract and
+  central canal of medulla oblongata have been omitted
+- 2 different gray matter parcellations : Allen (53 regions per hemisphere) or BrainColor (50 regions per hemisphere,
+  [DKT protocol](https://mindboggle.info/braincolor/), trained from [VolBrain-AssemblyNet](https://github.com/volBrain-net/AssemblyNet)
+  labels, noted AssN), as illustrated above
+- [DeepCERES](https://volbrain.net/services/DeepCERES) : cerebellum lobules
+- extra-cerebral labels (skull, vertebrae, eyes, muscles, fat, skin, vessels ...) : manual segmentations, as described
+  in the [paper](https://arxiv.org/abs/2605.02737), on the same data as models 2 and 3 (vessels and skull)
+- one anomaly label (`-r Lesion`, optional)
+- complete label list of each model, with the label values predicted by nnU-Net, in
+  [SIAMpred/labels/models_labels](SIAMpred/labels/models_labels) : `tissue.json` for the tissue task and
+  `reg_<region>.json` for each sub-region model (`reg_GM_Allen.json`, `reg_GM_AssN.json`, `reg_WM.json` ...)
+
+**What's new**
+- **high resolution** : the segmentation is computed at **0.5 mm** (a 1 mm `--lowres` version is also available)
+- **hierarchical task** : first a tissue segmentation, then for each tissue a sub-region segmentation, constrained by
+  the tissue, with a modular choice of the regions (`-r`, only those models are downloaded)
+- **anomalies** : unlike model 3, the anomaly detection is now optional and separated from the tissue labeling, so one
+  gets the full tissue labeling even in presence of anomalies, and the Lesion model gives the anomaly localisation
+
+**How it works** : the tissue model is a cascade network (1 mm then 0.5 mm), followed by the sub-region models.
+Trained on the same 5 subjects as model 2 (without MIDA), with the Allen labels.
+
+See [How to use it](docs/usage.md) for all options.  
+[Previous models](docs/models.md) are still available with the -m option : models 1, 2 and 3.
+
 ## Thanks
 We thank the [nnU-Net](https://github.com/MIC-DKFZ/nnUNet) team for providing the training framework,
 and we built this inference tool based on [HD-BET](https://github.com/MIC-DKFZ/HD-BET).
 
 We thank B. Billot and E. Iglesias for their original [SynthSeg](https://github.com/BBillot/SynthSeg) method:
 training on synthetic data enables robust, contrast-agnostic segmentation models.
-It worth the try, and we are still working to improve it, adding more tissue, being robust to anomalies
+It is worth the try, and we are still working to improve it, adding more tissues and robustness to anomalies.
 
-Thanks to Fernando and its [torchio](https://github.com/TorchIO-project/torchio) lib ! my favorite 3D augmentation tools which we used to build the generative model.
+Thanks to Fernando and the [torchio](https://github.com/TorchIO-project/torchio) library! My favorite 3D augmentation tool, which we used to build the generative model.
 
 
 ## Contributors ✨
@@ -69,4 +95,4 @@ Thanks goes to these wonderful people ([emoji key](https://allcontributors.org/d
 
 <!-- ALL-CONTRIBUTORS-LIST:END -->
 
-This project follows the [all-contributors](https://github.com/all-contributors/all-contributors) specification. Contributions of any kind welcome!
+This project follows the [all-contributors](https://github.com/all-contributors/all-contributors) specification. Contributions of any kind are welcome!

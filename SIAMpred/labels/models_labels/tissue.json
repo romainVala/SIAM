@@ -1,0 +1,18 @@
+{
+    "channel_names": {
+        "0": "T1"
+    },
+    "labels": {
+        "background": 0,
+        "GM": 1,
+        "Thal": 2,
+        "deep_nuclei": 3,
+        "WM": 4,
+        "Cereb": 5,
+        "CSF": 6,
+        "Skull": 7,
+        "Head": 8
+    },
+    "numTraining": 9438,
+    "file_ending": ".nii.gz"
+}
