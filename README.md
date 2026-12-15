@@ -3,12 +3,10 @@
 [![All Contributors](https://img.shields.io/badge/all_contributors-2-orange.svg?style=flat-square)](#contributors-)
 <!-- ALL-CONTRIBUTORS-BADGE:END -->
 
-> **NEW version: model 4** (`-m 4`, now the default) : whole head segmentation in ~370 labels at 0.5 mm, from tissues to
-> brain regions (cortical parcellations, white matter, deep nuclei, thalamus, cerebellum), skull, head and lesions.
-> See [How to use it](docs/usage.md).
-
 SIAM : **Segment It All Model** a head segmentation model designed to be robust to contrast, resolution, and **pathology**.
 Trained on synthetic data, it can therefore process any 3D human head volume (T1, T2, FLAIR, etc., and even CT).
+Compared to other models trained on synthetic data, we train on a small number of subjects, but with a high anatomical
+quality of the input labels: we therefore aim to improve both the precision and the consistency with the image tissue contrast.
 
 ## Model 4 (default, `-m 4` or `-m 0`) : from tissues to regions
 
