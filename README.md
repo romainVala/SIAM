@@ -36,7 +36,7 @@ used for training:
 
 **How it works** : the task is hierarchical, first a tissue segmentation, then for each tissue a sub-region
 segmentation, constrained by the tissue. The tissue model is a cascade network (1 mm then 0.5 mm), followed by the
-sub-region models.
+sub-region models. Trained on the same 5 subjects as model 2 (without MIDA), with the Allen labels.
 
 See [How to use it](docs/usage.md) for the options (`-r`, `--lowres`, `--regroup_regions`, `--slicer_scene` ...).
 [Previous models](docs/models.md) : models 1, 2 and 3.
