@@ -8,7 +8,7 @@
 siam-pred -i INPUT_FILENAME 
 ```
 
-INPUT_FILENAME must be a nifti file containing 3D volume data. 4D image sequences are not supported 
+INPUT_FILENAME must be a nifti file containing 3D volume data. 4D image sequences are not supported.
 
 
 ```bash
@@ -17,10 +17,10 @@ siam-pred -i INPUT_FOLDER -o OUTPUT_PREFIX -m 4
 
 The above command will look for all nifti files in the INPUT_FOLDER
 and save the predictions in a sub-folder containing the OUTPUT_PREFIX name.
-if `-o` is not specify, result are store in the same folder, with a prefix
-if `-o` is an absolute path (ex: `-o /data/siam_out`), it is used as the output folder (created if needed)
-and the output files keep the default model prefix
--m model number (default 0 = model 3, possible values 0, 1, 2, 4)
+If `-o` is not specified, the results are stored in the same folder, with a prefix.
+If `-o` is an absolute path (ex: `-o /data/siam_out`), it is used as the output folder (created if needed)
+and the output files keep the default model prefix.
+`-m` model number (default 0 = model 3, possible values 0, 1, 2, 4)
 
 Already existing outputs are not recomputed: a model is skipped when all its outputs exist,
 so a command can be rerun safely, for instance to add a region or to only regroup the labels.
@@ -98,8 +98,8 @@ options:
 
 
 ## Model 4 (v0.4, tissue + regions) : choose what to download
-The v0.4 weights are stored on [hugging face](https://huggingface.co/RomainValabregue/siam-model-v04) as separate
-files (one per model and per fold): only the models needed by your command are downloaded (~20G for everything).
+The v0.4 weights are stored on [Hugging Face](https://huggingface.co/RomainValabregue/siam-model-v04) as separate
+files (one per model and per fold): only the models needed by your command are downloaded (~20 GB for everything).
 
 ```bash
 siam-pred -i INPUT -m 4                      # tissue (cascade 0.5mm) + all the region models
@@ -129,7 +129,7 @@ siam-pred -i INPUT -m 4 --lowres -r none -n 1  # very light version : first fold
   `GM_AssN` and `GM_allen` are selected (as with the default `-r all`): choose one with `-r`. With `GM_AssN` the map is
   `All_lab_AssN_*` (labels of `SIAMpred/labels/All_lab_AssN_remaps.csv`). With `GM_allen` (ex `-r CSF,GM_allen,WM`)
   it is `All_lab_Allen_*`, labels of `SIAMpred/labels/All_lab_Allen_remaps.csv`: same order as the AssN table,
-  the allen GM labels from 39 (39-144) instead of the AssN ones (39-138), so **the next labels (hippocampus ... lesions)
+  the Allen GM labels from 39 (39-144) instead of the AssN ones (39-138), so **the next labels (hippocampus ... lesions)
   are shifted by 6**. Without GM region, the map is `All_lab_AssN_*`.
 - `--slicer_scene` : writes [3D Slicer](https://www.slicer.org) scenes (tested with 5.12) in the sub-folder `slicer_scene`
   of the output folder. The two scenes differ by what they show, the label names and colors are the same:
@@ -168,8 +168,8 @@ The size to download is printed before the download starts.
   `python SIAMpred/download_model_weights.py` (same `-m`, `-r`, `-n`, `--lowres` options as `siam-pred`, ex:
   `python SIAMpred/download_model_weights.py -m 4 -r CSF,GM_allen,WM -n 1`).
   Then users only need `export SIAM_MODEL_DIR=...` before running `siam-pred`.
-- Model 4: the list of the hugging face repo files is cached in `siam_model_v04/hf_repo_files.txt`: once the files are
-  downloaded, no internet connection is needed. Delete this file to see new models added on hugging face.
+- Model 4: the list of the Hugging Face repo files is cached in `siam_model_v04/hf_repo_files.txt`: once the files are
+  downloaded, no internet connection is needed. Delete this file to see new models added on Hugging Face.
 - Docker / Singularity: the weights go to `/models` in the container, mount a host folder there
   (see [Installation](installation.md#docker-or-singularity)).
 
@@ -193,7 +193,7 @@ The size to download is printed before the download starts.
 
 - `--zoom_highres_only` (with `--zoom x.x` or `--zoom -1`, model 4 with its two resolutions) : the zoom is only applied to
   the models at the resolution of the final tissue model (0.5 mm cascade stage and 0.5 mm region models); the 1 mm first
-  stage sees the header voxel size (no zoom), which may give less errors for inputs far from 1 mm. Ex: a 0.35 mm volume
+  stage sees the header voxel size (no zoom), which may give fewer errors for inputs far from 1 mm. Ex: a 0.35 mm volume
   zoomed for the 0.5 mm models only. With `--zoom -1`, the range check applies to the 0.5 mm model (voxel size in
   [0.385 0.71] mm). Error with a single resolution model (models 0-3, `--lowres`).
 
