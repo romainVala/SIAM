@@ -15,13 +15,15 @@ Trained on synthetic data, it can therefore process any 3D human head volume (T1
 **Predicted labels** (~370 labels, left / right separated, full list in
 [All_lab_Allen_remaps.csv](SIAMpred/labels/All_lab_Allen_remaps.csv)). The label spaces are defined by the templates
 used for training:
-- 8 tissues : gray matter, white matter, thalamus, deep nuclei, cerebellum, CSF, skull, head
-- 2 different gray matter parcellations : [Allen](docs/images/SIAM_all_label_T2_Allen.jpg) (53 regions per hemisphere)
-  or [BrainColor](docs/images/SIAM_all_label_T2_AssN.jpg) (50 regions per hemisphere, [DKT protocol](https://mindboggle.info/braincolor/),
-  trained from [VolBrain-AssemblyNet](https://github.com/volBrain-net/AssemblyNet) labels, noted AssN)
+- **The tissue task** : 8 tissues, gray matter, white matter, thalamus, deep nuclei, cerebellum, CSF, skull, head
 - [Allen Human Reference Atlas - 3D (2020)](https://community.brain-map.org/t/allen-human-reference-atlas-3d-2020-new/405),
-  133 of the 141 original structures (the cerebellar cortex is replaced by the DeepCERES lobules, 5 small structures are
-  merged into WM or CSF) : Allen gray matter parcellation, white matter and brainstem, deep nuclei, thalamic nuclei, ventricles
+  133 of the 141 original structures : Allen gray matter parcellation, white matter and brainstem, deep nuclei,
+  hippocampus (3 sub-regions) and amygdala (10 sub-regions), thalamic nuclei, ventricles. The cerebellar cortex is
+  replaced by the DeepCERES lobules ; olfactory bulb, olfactory tubercle, olfactory tract, mammillothalamic tract and
+  central canal of medulla oblongata have been omitted
+- 2 different gray matter parcellations : Allen (53 regions per hemisphere) or BrainColor (50 regions per hemisphere,
+  [DKT protocol](https://mindboggle.info/braincolor/), trained from [VolBrain-AssemblyNet](https://github.com/volBrain-net/AssemblyNet)
+  labels, noted AssN), as illustrated below
 - [DeepCERES](https://volbrain.net/services/DeepCERES) : cerebellum lobules
 - extra-cerebral labels (skull, vertebrae, eyes, muscles, fat, skin, vessels ...) : manual segmentations, as described
   in the [paper](https://arxiv.org/abs/2605.02737), on the same data as models 2 and 3 (vessels and skull)
