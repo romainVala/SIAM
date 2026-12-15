@@ -4,7 +4,7 @@
 <!-- ALL-CONTRIBUTORS-BADGE:END -->
 
 SIAM : **Segment It All Model** a head segmentation model designed to be robust to contrast, resolution, and **pathology**.
-Trained on synthetic data, it can therefore process any 3D human head volume (T1, T2, FLAIR, etc., and even CT).
+Trained on **synthetic data**, it can therefore process any 3D human head volume (T1, T2, FLAIR, ... CT).
 Compared to other models trained on synthetic data, we train on a small number of subjects, but with a high anatomical
 quality of the input labels: we therefore aim to improve both the precision and the consistency with the image tissue contrast.
 
@@ -32,8 +32,7 @@ siam-pred -i INPUT_FILENAME -m 4
 ## Model 4 (default, `-m 4` or `-m 0`) : from tissues to regions
 
 **Predicted labels** (~370 labels, left / right separated, full list in
-[All_lab_Allen_remaps.csv](SIAMpred/labels/All_lab_Allen_remaps.csv)). The label spaces are defined by the templates
-used for training:
+[All_lab_Allen_remaps.csv](SIAMpred/labels/All_lab_Allen_remaps.csv)):
 - **The tissue task** : 8 tissues, gray matter, white matter, thalamus, deep nuclei, cerebellum, CSF, skull, head
 - [Allen Human Reference Atlas - 3D (2020)](https://community.brain-map.org/t/allen-human-reference-atlas-3d-2020-new/405),
   133 of the 141 original structures : Allen gray matter parcellation, white matter and brainstem, deep nuclei,
@@ -61,8 +60,8 @@ used for training:
 **How it works** : the tissue model is a cascade network (1 mm then 0.5 mm), followed by the sub-region models.
 Trained on the same 5 subjects as model 2 (without MIDA), with the Allen labels.
 
-See [How to use it](docs/usage.md) for the options (`-r`, `--lowres`, `--regroup_regions`, `--slicer_scene` ...).
-[Previous models](docs/models.md) : models 1, 2 and 3.
+See [How to use it](docs/usage.md) for all options.  
+[Previous models](docs/models.md) are still available with the -m option : models 1, 2 and 3.
 
 ## Thanks
 We thank the [nnU-Net](https://github.com/MIC-DKFZ/nnUNet) team for providing the training framework,
