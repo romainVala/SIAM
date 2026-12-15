@@ -12,16 +12,17 @@ Trained on synthetic data, it can therefore process any 3D human head volume (T1
 
 ## Model 4 (default, `-m 4` or `-m 0`) : from tissues to regions
 
-**Predicted labels** (left / right separated, full list in [All_lab_Allen_remaps.csv](SIAMpred/labels/All_lab_Allen_remaps.csv)):
+**Predicted labels** (~370 labels, left / right separated, full list in
+[All_lab_Allen_remaps.csv](SIAMpred/labels/All_lab_Allen_remaps.csv)). The label spaces are defined by the templates
+used for training:
 - 8 tissues : gray matter, white matter, thalamus, deep nuclei, cerebellum, CSF, skull, head
-- gray matter : two cortical parcellations to choose from, Allen (53 regions per hemisphere) or
-  DKT / BrainColor (50 regions per hemisphere)
-- white matter and brainstem (corpus callosum, fornix, peduncles, pons, medulla ...), thalamic and hypothalamic
-  nuclei, deep nuclei (caudate, putamen, pallidum, claustrum, amygdala, hippocampus, substantia nigra, red nucleus,
-  subthalamic nucleus ...), cerebellum lobules and nuclei, ventricles and choroid plexus
-- extra-cerebral : skull (with diploe), vertebrae, maxilla, nasal cavity, ears, eyes, optic nerves, muscles, fat,
-  skin, vessels, dura, pituitary gland
-- anomalies (`-r Lesion`, optional) : one anomaly label, for the anomaly localisation (see below)
+- [Allen Human Reference Atlas - 3D](https://community.brain-map.org/t/allen-human-reference-atlas-3d-2020-new/405) :
+  gray matter (53 regions per hemisphere), white matter and brainstem, deep nuclei
+- [BrainColor](https://mindboggle.info/braincolor/) (DKT protocol), from [VolBrain-AssemblyNet](https://github.com/volBrain-net/AssemblyNet)
+  labels, noted AssN : a second gray matter parcellation (50 regions per hemisphere)
+- [DeepCERES](https://volbrain.net/services/DeepCERES) : cerebellum lobules
+- thalamic nuclei, ventricles, and extra-cerebral labels (skull, vertebrae, eyes, muscles, fat, skin, vessels ...)
+- one anomaly label (`-r Lesion`, optional)
 
 **Strengths**
 - **high resolution** : the segmentation is computed at **0.5 mm** (a 1 mm `--lowres` version is also available)
@@ -31,21 +32,25 @@ Trained on synthetic data, it can therefore process any 3D human head volume (T1
 - anomalies : unlike model 3, the anomaly detection is now optional and separated from the tissue labeling, so one
   gets the full tissue labeling even in presence of anomalies, and the Lesion model gives the anomaly localisation
 
-See [How to use it](docs/usage.md) for the options (`-r`, `--lowres`, `--regroup_regions`, `--slicer_scene` ...),
-and [More details and previous models](docs/models.md) (training of model 4, models 1, 2 and 3).
+**How it works** : the task is hierarchical, first a tissue segmentation, then for each tissue a sub-region
+segmentation, constrained by the tissue. The tissue model is a cascade network (1 mm then 0.5 mm), followed by the
+sub-region models.
+
+See [How to use it](docs/usage.md) for the options (`-r`, `--lowres`, `--regroup_regions`, `--slicer_scene` ...).
+[Previous models](docs/models.md) : models 1, 2 and 3.
 
 If useful, please cite (and maybe add a star here)
 > Valabregue, R., Khemir, I., Bardinet, E., Rousseau, F., Auzias, G. & Dorent R. (2026).
 > _SIAM : Head and Brain MRI Segmentation from Few High-Quality Templates via Synthetic Training._
 > ArXiv. [https://arxiv.org/abs/2605.02737](https://arxiv.org/abs/2605.02737)
 
-![SIAM](https://github.com/user-attachments/assets/ef94239e-60fe-463c-94f3-88b85fced7d4)
+![SIAM model 4](docs/images/SIAM_all_label_GM_T2_AssN_apercu.png)
 
 ## Documentation
 
 - [Installation](docs/installation.md) : local install with pip, Docker / Singularity, Apple Silicon, memory needs (GPU / CPU)
 - [How to use it](docs/usage.md) : basic commands, model weights, specific options
-- [More details and previous models](docs/models.md) : model 4 training, models 1, 2 and 3
+- [Previous models](docs/models.md) : models 1, 2 and 3
 
 Quick start:
 ```bash
