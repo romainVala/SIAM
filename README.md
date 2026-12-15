@@ -58,7 +58,8 @@ siam-pred -i INPUT_FILENAME -m 4
   gets the full tissue labeling even in presence of anomalies, and the Lesion model gives the anomaly localisation
 
 **How it works** : the tissue model is a cascade network (1 mm then 0.5 mm), followed by the sub-region models.
-Trained on the same 5 subjects as model 2 (without MIDA), with the Allen labels.
+The tissue model is trained on the same 5 subjects as model 2 (without MIDA) plus the Allen subject; the region models
+are trained on the Allen subject only.
 
 See [How to use it](docs/usage.md) for all options.  
 [Previous models](docs/models.md) are still available with the -m option : models 1, 2 and 3.
