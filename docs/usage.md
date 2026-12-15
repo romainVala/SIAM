@@ -20,7 +20,7 @@ and save the predictions in a sub-folder containing the OUTPUT_PREFIX name.
 If `-o` is not specified, the results are stored in the same folder, with a prefix.
 If `-o` is an absolute path (ex: `-o /data/siam_out`), it is used as the output folder (created if needed)
 and the output files keep the default model prefix.
-`-m` model number (default 0 = model 3, possible values 0, 1, 2, 4)
+`-m` model number (default 4, `-m 0` is the same ; possible values 1, 2, 3, 4)
 
 Already existing outputs are not recomputed: a model is skipped when all its outputs exist,
 so a command can be rerun safely, for instance to add a region or to only regroup the labels.
@@ -45,7 +45,8 @@ options:
   -device DEVICE        used to set on which device the prediction will run. Can be 'cuda' (=GPU), 'cpu' or 'mps'.
                         Default: cuda
   --verbose             Talk to me.
-  -m, --model MODEL     Optional: model number : 0 (default, model 3), 1, 2 or 4 (soon the default)
+  -m, --model MODEL     Optional: model number : 4 (default, 0 is the same), 1, 2 or 3. Model 4 needs nnU-Net >= 2.9
+                        (.safetensors weights), see docs/installation.md
   -n, --nb_fold NB_FOLD
                         Optional: only the first N folds of each model are used (and downloaded). Use 1 for a quick
                         prediction. Default is 0 : all the folds
@@ -160,8 +161,8 @@ siam-pred -i INPUT -m 4 --lowres -r none -n 1  # very light version : first fold
 
 The model weights are not part of the package: they are downloaded the first time a model is used, into
 `~/siam_params` (or into the folder given by the environment variable `SIAM_MODEL_DIR`).
-Size: ~5 GB for the default model ; `-m 4` (all regions and folds) : ~15 GB default, ~15 GB `--lowres`, ~20 GB for both
-(the low res tissue model and the 1 mm region models are shared), less with `-r` or `-n`.
+Size: model 4 (default, all regions and folds) : ~15 GB default, ~15 GB `--lowres`, ~20 GB for both
+(the low res tissue model and the 1 mm region models are shared), less with `-r` or `-n` ; ~5 GB for model 3.
 The size to download is printed before the download starts.
 
 - For a shared install (multiple users), set `SIAM_MODEL_DIR` to a common folder and download the weights in advance with

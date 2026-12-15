@@ -944,6 +944,8 @@ def nn_predict(
         for the final tissue model and the region models at the same resolution
         (not the cascade low res stage)
     """
+    if num_model == 0:  # -m 0 : the default model, model 4
+        num_model = 4
     if do_merge_regions and num_model == 4:  # error before downloading anything (models listed only)
         _check_regroup_regions(get_model_path_and_fold(num_model, regions, nb_fold, lowres=lowres, download=False)[0])
     folder_with_parameter_files, existing_fold, out_prefix = get_model_path_and_fold(num_model, regions, nb_fold, lowres=lowres)
