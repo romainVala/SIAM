@@ -19,8 +19,9 @@ used for training:
 - 2 different gray matter parcellations : [Allen](docs/images/SIAM_all_label_T2_Allen.jpg) (53 regions per hemisphere)
   or [BrainColor](docs/images/SIAM_all_label_T2_AssN.jpg) (50 regions per hemisphere, [DKT protocol](https://mindboggle.info/braincolor/),
   trained from [VolBrain-AssemblyNet](https://github.com/volBrain-net/AssemblyNet) labels, noted AssN)
-- [Allen Human Reference Atlas - 3D (2020)](https://community.brain-map.org/t/allen-human-reference-atlas-3d-2020-new/405) :
-  Allen gray matter parcellation, white matter and brainstem, deep nuclei, thalamic nuclei, ventricles
+- [Allen Human Reference Atlas - 3D (2020)](https://community.brain-map.org/t/allen-human-reference-atlas-3d-2020-new/405),
+  133 of the 141 original structures (the cerebellar cortex is replaced by the DeepCERES lobules, 5 small structures are
+  merged into WM or CSF) : Allen gray matter parcellation, white matter and brainstem, deep nuclei, thalamic nuclei, ventricles
 - [DeepCERES](https://volbrain.net/services/DeepCERES) : cerebellum lobules
 - extra-cerebral labels (skull, vertebrae, eyes, muscles, fat, skin, vessels ...) : manual segmentations, as described
   in the [paper](https://arxiv.org/abs/2605.02737), on the same data as models 2 and 3 (vessels and skull)
