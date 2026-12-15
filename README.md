@@ -21,34 +21,18 @@ Trained on synthetic data, it can therefore process any 3D human head volume (T1
   subthalamic nucleus ...), cerebellum lobules and nuclei, ventricles and choroid plexus
 - extra-cerebral : skull (with diploe), vertebrae, maxilla, nasal cavity, ears, eyes, optic nerves, muscles, fat,
   skin, vessels, dura, pituitary gland
-- lesions (`-r Lesion`) : multiple sclerosis lesions, tumor (core, necrosis, enhancing) and edema
+- anomalies (`-r Lesion`, optional) : one anomaly label, for the anomaly localisation (see below)
 
 **Strengths**
 - **high resolution** : the segmentation is computed at **0.5 mm** (a 1 mm `--lowres` version is also available)
 - robust to contrast, resolution and pathology : any MRI contrast or CT, no need for a T1
 - whole head, not only the brain
 - modular : choose the regions you need with `-r`, only those models are downloaded
+- anomalies : unlike model 3, the anomaly detection is now optional and separated from the tissue labeling, so one
+  gets the full tissue labeling even in presence of anomalies, and the Lesion model gives the anomaly localisation
 
-**Technical details**
-The task is hierarchical : first a tissue segmentation, then for each tissue a sub-region segmentation, constrained by
-the tissue. The tissue model is a cascade network (1 mm then 0.5 mm), followed by the sub-region models.
-- gray matter, white matter and deep nuclei sub-regions are trained from the Allen Brain atlas
-  ([Allen Human Reference Atlas - 3D](https://community.brain-map.org/t/allen-human-reference-atlas-3d-2020-new/405))
-- the second gray matter parcellation, noted AssN, follows the [BrainColor](https://mindboggle.info/braincolor/)
-  protocol (DKT, Desikan-Killiany-Tourville), trained from [VolBrain-AssemblyNet](https://github.com/volBrain-net/AssemblyNet) labels
-- cerebellum sub-regions are trained from [DeepCERES](https://volbrain.net/services/DeepCERES)
-
-See [How to use it](docs/usage.md) for the options (`-r`, `--lowres`, `--regroup_regions`, `--slicer_scene` ...).
-
-## Previous models
-
-- **Model 3** (`-m 3`) extends SIAM v2 robustness toward anatomical **anomalies**, which are segmented as an extra [label](labels.json).
-  Tissue segmentation at 0.75 mm.
-- **Model 2** (`-m 2`) has been well evaluated on healthy subjects ([paper](https://arxiv.org/abs/2605.02737)). Trained
-  from 6 high-quality templates, it shows great performance on healthy brains for tissue segmentation
-  (12 brain tissues + head\/skull\/dura mater\/vessel), at 0.75 mm.
-- **Model 1** (`-m 1`) performs a 39-region segmentation task, as illustrated in the figure. It is an old version
-  trained on 3 subjects, a first attempt at extra-cerebral [labels](labels.json) (use `-m 4` instead).
+See [How to use it](docs/usage.md) for the options (`-r`, `--lowres`, `--regroup_regions`, `--slicer_scene` ...),
+and [More details and previous models](docs/models.md) (training of model 4, models 1, 2 and 3).
 
 If useful, please cite (and maybe add a star here)
 > Valabregue, R., Khemir, I., Bardinet, E., Rousseau, F., Auzias, G. & Dorent R. (2026).
@@ -61,6 +45,7 @@ If useful, please cite (and maybe add a star here)
 
 - [Installation](docs/installation.md) : local install with pip, Docker / Singularity, Apple Silicon, memory needs (GPU / CPU)
 - [How to use it](docs/usage.md) : basic commands, model weights, specific options
+- [More details and previous models](docs/models.md) : model 4 training, models 1, 2 and 3
 
 Quick start:
 ```bash
