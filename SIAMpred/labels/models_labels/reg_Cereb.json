@@ -1,0 +1,37 @@
+{
+    "channel_names": {
+        "0": "T1",
+        "1": "mask"
+    },
+    "labels": {
+        "background": 0,
+        "R_cerebellar_deep_nuclei": 1,
+        "L_cerebellar_deep_nuclei": 2,
+        "R_Lobules_I-II": 3,
+        "L_Lobules_I-II": 4,
+        "R_Lobule_III": 5,
+        "L_Lobule_III": 6,
+        "R_Lobule_IV": 7,
+        "L_Lobule_IV": 8,
+        "R_Lobule_V": 9,
+        "L_Lobule_V": 10,
+        "R_Lobule_VI": 11,
+        "L_Lobule_VI": 12,
+        "R_Crus_I": 13,
+        "L_Crus_I": 14,
+        "R_Crus_II": 15,
+        "L_Crus_II": 16,
+        "R_Lobule_VIIB": 17,
+        "L_Lobule_VIIB": 18,
+        "R_Lobule_VIIIA": 19,
+        "L_Lobule_VIIIA": 20,
+        "R_Lobule_VIIIB": 21,
+        "L_Lobule_VIIIB": 22,
+        "R_Lobule_IX": 23,
+        "L_Lobule_IX": 24,
+        "R_Lobule_X": 25,
+        "L_Lobule_X": 26
+    },
+    "numTraining": 6114,
+    "file_ending": ".nii.gz"
+}

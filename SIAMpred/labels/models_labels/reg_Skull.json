@@ -1,0 +1,35 @@
+{
+    "channel_names": {
+        "0": "T1",
+        "1": "mask"
+    },
+    "labels": {
+        "background": 0,
+        "R_Skull": 1,
+        "L_Skull": 2,
+        "R_Skull_diploe": 3,
+        "L_Skull_diploe": 4,
+        "R_maxilar_inf": 5,
+        "L_maxilar_inf": 6,
+        "R_maxilar_inf_diploe": 7,
+        "L_maxilar_inf_diploe": 8,
+        "R_nose_Air": 9,
+        "L_nose_Air": 10,
+        "R_nose_Skull": 11,
+        "L_nose_Skull": 12,
+        "R_nose_Skull_diploe": 13,
+        "L_nose_Skull_diploe": 14,
+        "R_nose_mucose": 15,
+        "L_nose_mucose": 16,
+        "R_ears_air": 17,
+        "L_ears_air": 18,
+        "R_ears_skull": 19,
+        "L_ears_skull": 20,
+        "R_Vertebra": 21,
+        "L_Vertebra": 22,
+        "R_Vertebra_diploe": 23,
+        "L_Vertebra_diploe": 24
+    },
+    "numTraining": 6114,
+    "file_ending": ".nii.gz"
+}
