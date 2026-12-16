@@ -17,7 +17,8 @@ from nnunetv2.inference.predict_from_raw_data import nnUNetPredictor
 import nnunetv2.inference.predict_from_raw_data as _nnunet_pfrd
 from nnunetv2.inference.export_prediction import export_prediction_from_logits as _nnunet_export_prediction_from_logits
 from nnunetv2.imageio.base_reader_writer import BaseReaderWriter
-from nnunetv2.utilities.plans_handling.plans_handler import PlansManager
+from nnunetv2.utilities.plans_handling.plans_handler import ConfigurationManager, PlansManager
+from nnunetv2.preprocessing.resampling.resample_torch import resample_torch_fornnunet
 sys.stdout = sys.__stdout__
 
 from SIAMpred.slicer_scene import all_lab_table, all_lab_prefix, check_one_gm, ALL_LAB_TABLE, region_of_dir
@@ -206,6 +207,24 @@ class PlansManagerCanonical(PlansManager):
     def image_reader_writer_class(self):
         return partial(CanonicalNiftiIO, spacing_zoom=self.plans.get('siam_spacing_zoom'),
                        auto_zoom_spacing=self.plans.get('siam_auto_zoom_spacing'))
+
+
+def _resample_labels(data, new_shape, *args, default_fn, **kwargs):
+    """
+    Labels of the previous stage (cascade). A 1 mm input is resampled by exactly 2 : the interpolation weights are then
+    exact in floating point, and the torch implementation of nnU-Net gives the same labels as the default one (skimage,
+    one thread, one call per label), more than 10 times faster. Any other factor : default function.
+    """
+    if [int(n) for n in new_shape] == [2 * n for n in data.shape[1:]]:
+        return resample_torch_fornnunet(data, new_shape, *args, is_seg=True, **kwargs)
+    return default_fn(data, new_shape, *args, **kwargs)
+
+
+class ConfigurationManagerSIAM(ConfigurationManager):
+    """Configuration manager using _resample_labels (must stay at module level : pickled for nnUNet workers)."""
+    @property
+    def resampling_fn_seg(self):
+        return partial(_resample_labels, default_fn=super().resampling_fn_seg)
 
 
 # ============================================================================
@@ -448,6 +467,8 @@ class nnUNetPredictorSIAM(nnUNetPredictor):
         self.plans_manager.plans['siam_auto_zoom_spacing'] = auto_zoom_spacing
         self.plans_manager.plans['siam_highres_prefix'] = self._compute_highres_prefix()
         self.plans_manager.__class__ = PlansManagerCanonical  # inject our reader/writer
+        if nnunet_reads_safetensors():  # before nnU-Net 2.9 the two resamplings do not settle the ties the same way
+            self.configuration_manager.__class__ = ConfigurationManagerSIAM
 
     @torch.inference_mode()  # needed : in-place modification of an "inference tensor"
     def predict_logits_from_preprocessed_data(self, data: torch.Tensor) -> torch.Tensor:
