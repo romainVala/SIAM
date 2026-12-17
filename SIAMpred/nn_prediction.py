@@ -3,7 +3,7 @@ import sys
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
-import glob, json, re
+import glob, inspect, json, re
 
 import shutil
 import torch, numpy as np
@@ -17,7 +17,8 @@ from nnunetv2.inference.predict_from_raw_data import nnUNetPredictor
 import nnunetv2.inference.predict_from_raw_data as _nnunet_pfrd
 from nnunetv2.inference.export_prediction import export_prediction_from_logits as _nnunet_export_prediction_from_logits
 from nnunetv2.imageio.base_reader_writer import BaseReaderWriter
-from nnunetv2.utilities.plans_handling.plans_handler import PlansManager
+from nnunetv2.utilities.plans_handling.plans_handler import ConfigurationManager, PlansManager
+from nnunetv2.preprocessing.resampling.resample_torch import resample_torch_fornnunet
 sys.stdout = sys.__stdout__
 
 from SIAMpred.slicer_scene import all_lab_table, all_lab_prefix, check_one_gm, ALL_LAB_TABLE, region_of_dir
@@ -206,6 +207,47 @@ class PlansManagerCanonical(PlansManager):
     def image_reader_writer_class(self):
         return partial(CanonicalNiftiIO, spacing_zoom=self.plans.get('siam_spacing_zoom'),
                        auto_zoom_spacing=self.plans.get('siam_auto_zoom_spacing'))
+
+
+def torch_seg_resampling_settles_ties():
+    """True if resample_torch_fornnunet settles the ties between labels as the default resampling does (seg_tiebreak
+    argument, nnU-Net >= 2.9). Before, the two resamplings do not give the same labels, even for a factor 2."""
+    return 'seg_tiebreak' in inspect.signature(resample_torch_fornnunet).parameters
+
+
+def _torch_seg_kwargs(default_fn):
+    """
+    Arguments of resample_torch_fornnunet equivalent to the seg resampling of the plans, or None if there is no
+    equivalent : another function than nnU-Net's default one, or an order other than 1 (the torch path is linear).
+    """
+    if getattr(getattr(default_fn, 'func', None), '__name__', None) != 'resample_data_or_seg_to_shape':
+        return None
+    kw = default_fn.keywords
+    if not kw.get('is_seg') or kw.get('order') != 1:
+        return None
+    torch_kw = {'force_separate_z': kw.get('force_separate_z', False)}  # default of resample_data_or_seg_to_shape
+    torch_kw.update({k: kw[k] for k in ('separate_z_anisotropy_threshold', 'seg_tiebreak') if k in kw})
+    return torch_kw
+
+
+def _resample_labels(data, new_shape, *args, default_fn, torch_kwargs, **kwargs):
+    """
+    Labels of the previous stage (cascade). A 1 mm input is resampled by exactly 2 : the interpolation weights are then
+    exact in floating point, and the torch implementation of nnU-Net gives the same labels as the default one (skimage,
+    one thread, one call per label), more than 10 times faster. Any other factor, or plans without a torch equivalent
+    (torch_kwargs None) : default function.
+    """
+    if torch_kwargs is not None and [int(n) for n in new_shape] == [2 * n for n in data.shape[1:]]:
+        return resample_torch_fornnunet(data, new_shape, *args, is_seg=True, **{**torch_kwargs, **kwargs})
+    return default_fn(data, new_shape, *args, **kwargs)
+
+
+class ConfigurationManagerSIAM(ConfigurationManager):
+    """Configuration manager using _resample_labels (must stay at module level : pickled for nnUNet workers)."""
+    @property
+    def resampling_fn_seg(self):
+        default_fn = super().resampling_fn_seg
+        return partial(_resample_labels, default_fn=default_fn, torch_kwargs=_torch_seg_kwargs(default_fn))
 
 
 # ============================================================================
@@ -448,6 +490,8 @@ class nnUNetPredictorSIAM(nnUNetPredictor):
         self.plans_manager.plans['siam_auto_zoom_spacing'] = auto_zoom_spacing
         self.plans_manager.plans['siam_highres_prefix'] = self._compute_highres_prefix()
         self.plans_manager.__class__ = PlansManagerCanonical  # inject our reader/writer
+        if torch_seg_resampling_settles_ties():  # before nnU-Net 2.9 the two resamplings do not give the same labels
+            self.configuration_manager.__class__ = ConfigurationManagerSIAM
 
     @torch.inference_mode()  # needed : in-place modification of an "inference tensor"
     def predict_logits_from_preprocessed_data(self, data: torch.Tensor) -> torch.Tensor:
