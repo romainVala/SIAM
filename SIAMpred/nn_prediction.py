@@ -18,6 +18,7 @@ import nnunetv2.inference.predict_from_raw_data as _nnunet_pfrd
 from nnunetv2.inference.export_prediction import export_prediction_from_logits as _nnunet_export_prediction_from_logits
 from nnunetv2.imageio.base_reader_writer import BaseReaderWriter
 from nnunetv2.utilities.plans_handling.plans_handler import ConfigurationManager, PlansManager
+from nnunetv2.configuration import ANISO_THRESHOLD
 from nnunetv2.preprocessing.resampling.default_resampling import determine_do_sep_z_and_axis, resample_data_or_seg_to_shape
 from nnunetv2.preprocessing.resampling.resample_torch import resample_torch_fornnunet
 from scipy import ndimage as ndi
@@ -261,7 +262,8 @@ def _resample_image(data, new_shape, current_spacing, new_spacing, *args, defaul
     new_shape = [int(n) for n in new_shape]
     if (fn is not resample_data_or_seg_to_shape or options.get('is_seg') or options.get('order') != 3 or args or kwargs
             or not isinstance(data, np.ndarray) or data.dtype != np.float32 or list(data.shape[1:]) == new_shape
-            or determine_do_sep_z_and_axis(options.get('force_separate_z'), current_spacing, new_spacing)[0]):
+            or determine_do_sep_z_and_axis(options.get('force_separate_z'), current_spacing, new_spacing,
+                                           options.get('separate_z_anisotropy_threshold', ANISO_THRESHOLD))[0]):
         return default_fn(data, new_shape, current_spacing, new_spacing, *args, **kwargs)
     mx, my, mz = [_cubic_matrix(i, o) for i, o in zip(data.shape[1:], new_shape)]
     out = np.empty((len(data), *new_shape), dtype=np.float32)
