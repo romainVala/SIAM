@@ -17,6 +17,7 @@ If useful, please cite (and maybe add a star here)
 
 - [Installation](docs/installation.md) : local install with pip, Docker / Singularity, Apple Silicon, memory needs (GPU / CPU)
 - [How to use it](docs/usage.md) : basic commands, model weights, specific options
+- [What's new](docs/whats_new.md) : list of changes since v0.4, with dates (to decide whether to update)
 - [Previous models](docs/models.md) : models 1, 2 and 3
 
 Quick start:
