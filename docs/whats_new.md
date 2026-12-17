@@ -1,9 +1,19 @@
 # What's new
 
-Changes that matter for users, newest first, dated by their arrival on the main branch. The goal is to help you decide whether to update (`git pull`); see the
-pull requests for the technical details.
+Changes that matter for users, dated by their arrival on the main branch, to help you decide whether to update
+(`git pull`). See the pull requests for the technical details.
 
-## Since v0.4 (main branch, not released yet)
+## Current release : v0.4 (2026-12-15)
+
+- Model 4 (default): high resolution output (0.5 mm), hierarchical prediction from tissues to sub-regions, anomalies.
+  See the [README](../README.md) and the [release notes](https://github.com/romainVala/SIAM/releases/tag/v0.4).
+- Install this version: `pip install "git+https://github.com/romainVala/SIAM@v0.4"`
+- **Docker images** [`romainvalabregue/siam`](https://hub.docker.com/r/romainvalabregue/siam) (tags `gpu` = `latest`,
+  `cpu`, `v0.4-gpu`, `v0.4-cpu`): built on **2026-12-15** from v0.4. They do **not** contain the changes listed below.
+  The Docker images are updated only for important changes; to get the latest changes with Docker, build the image
+  from the repository (see [Installation](installation.md#docker-or-singularity)).
+
+## Changes on the main branch since v0.4 (not in a release nor in the Docker images)
 
 ### 2026-12-17 : faster resampling of the input image (#56)
 
@@ -26,9 +36,4 @@ pull requests for the technical details.
 - Yes if you process many subjects, especially at 1 mm or with sub-regions: same results, shorter runs.
 - No new option, no change of the outputs or of the model weights: updating is optional.
 - Installed with `pip install -e .` (editable): `git pull` is enough. Other installs: `git pull`, then
-  `pip install .` again. Docker / Singularity: rebuild the image.
-
-## v0.4 (2026-12-15)
-
-Model 4 (default): high resolution output (0.5 mm), hierarchical prediction from tissues to sub-regions, anomalies.
-See the [README](../README.md).
+  `pip install .` again. Docker / Singularity: keep the v0.4 image, or build your own from the repository.
