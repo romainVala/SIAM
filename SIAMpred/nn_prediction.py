@@ -18,7 +18,9 @@ import nnunetv2.inference.predict_from_raw_data as _nnunet_pfrd
 from nnunetv2.inference.export_prediction import export_prediction_from_logits as _nnunet_export_prediction_from_logits
 from nnunetv2.imageio.base_reader_writer import BaseReaderWriter
 from nnunetv2.utilities.plans_handling.plans_handler import ConfigurationManager, PlansManager
+from nnunetv2.preprocessing.resampling.default_resampling import determine_do_sep_z_and_axis, resample_data_or_seg_to_shape
 from nnunetv2.preprocessing.resampling.resample_torch import resample_torch_fornnunet
+from scipy import ndimage as ndi
 sys.stdout = sys.__stdout__
 
 from SIAMpred.slicer_scene import all_lab_table, all_lab_prefix, check_one_gm, ALL_LAB_TABLE, region_of_dir
@@ -220,8 +222,43 @@ def _resample_labels(data, new_shape, *args, default_fn, **kwargs):
     return default_fn(data, new_shape, *args, **kwargs)
 
 
+def _cubic_matrix(n_in, n_out):
+    """(n_out, n_in) matrix of the 1D cubic resampling of the default function (skimage resize = scipy zoom with these
+    options), obtained by resampling the unit vectors"""
+    return torch.from_numpy(np.stack([ndi.zoom(e, n_out / n_in, order=3, mode='nearest', grid_mode=True)
+                                      for e in np.eye(n_in)], axis=1))
+
+
+def _resample_image(data, new_shape, current_spacing, new_spacing, *args, default_fn, **kwargs):
+    """
+    Cubic resampling of the input image. The cubic spline is separable : one matrix product per axis (float64) gives the
+    values of the default function (skimage, one thread, 64 neighbours per voxel) up to the float32 rounding, about 10
+    times faster. Anisotropic inputs (separate z) and any other setting : default function.
+    """
+    fn, options = default_fn.func, default_fn.keywords
+    new_shape = [int(n) for n in new_shape]
+    if (fn is not resample_data_or_seg_to_shape or options.get('is_seg') or options.get('order') != 3 or args or kwargs
+            or not isinstance(data, np.ndarray) or data.dtype != np.float32 or list(data.shape[1:]) == new_shape
+            or determine_do_sep_z_and_axis(options.get('force_separate_z'), current_spacing, new_spacing)[0]):
+        return default_fn(data, new_shape, current_spacing, new_spacing, *args, **kwargs)
+    mx, my, mz = [_cubic_matrix(i, o) for i, o in zip(data.shape[1:], new_shape)]
+    out = np.empty((len(data), *new_shape), dtype=np.float32)
+    for image, image_out in zip(data, out):
+        x = torch.from_numpy(image).double()
+        x = (mx @ x.flatten(1)).unflatten(1, x.shape[1:])
+        for i in range(len(x)):  # slice by slice, to limit the memory
+            image_out[i] = (my @ x[i] @ mz.T).numpy()
+        np.clip(image_out, image.min(), image.max(), out=image_out)  # as skimage
+    return out
+
+
 class ConfigurationManagerSIAM(ConfigurationManager):
-    """Configuration manager using _resample_labels (must stay at module level : pickled for nnUNet workers)."""
+    """Configuration manager using _resample_labels and _resample_image (must stay at module level : pickled for nnUNet
+    workers)."""
+    @property
+    def resampling_fn_data(self):
+        return partial(_resample_image, default_fn=super().resampling_fn_data)
+
     @property
     def resampling_fn_seg(self):
         return partial(_resample_labels, default_fn=super().resampling_fn_seg)
