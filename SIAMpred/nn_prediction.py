@@ -235,12 +235,13 @@ def _torch_seg_kwargs(default_fn):
 
 def _resample_labels(data, new_shape, *args, default_fn, torch_kwargs, **kwargs):
     """
-    Labels of the previous stage (cascade). A 1 mm input is resampled by exactly 2 : the interpolation weights are then
-    exact in floating point, and the torch implementation of nnU-Net gives the same labels as the default one (skimage,
-    one thread, one call per label), more than 10 times faster. Any other factor, or plans without a torch equivalent
-    (torch_kwargs None) : default function.
+    Labels of the previous stage (cascade), with the torch implementation of nnU-Net : about 10 times faster than the
+    default one (skimage, one thread, one call per label). Same labels for a 1 mm input (resampled by exactly 2 : the
+    interpolation weights are exact in floating point). For any other factor, the labels can only differ where two of
+    them have nearly the same score (less than 0.0005 apart, the torch scores are float16 : 5 voxels per million for a
+    0.7 mm input). Plans without a torch equivalent (torch_kwargs None) : default function.
     """
-    if torch_kwargs is not None and [int(n) for n in new_shape] == [2 * n for n in data.shape[1:]]:
+    if torch_kwargs is not None:
         return resample_torch_fornnunet(data, new_shape, *args, is_seg=True, **{**torch_kwargs, **kwargs})
     return default_fn(data, new_shape, *args, **kwargs)
 
@@ -256,7 +257,8 @@ def _resample_image(data, new_shape, current_spacing, new_spacing, *args, defaul
     """
     Cubic resampling of the input image. The cubic spline is separable : one matrix product per axis (float64) gives the
     values of the default function (skimage, one thread, 64 neighbours per voxel) up to the float32 rounding, about 10
-    times faster. Anisotropic inputs (separate z) and any other setting : default function.
+    times faster. One thread too : the products are too small to share, more threads are slower, and much slower when
+    several preprocessing workers run together. Anisotropic inputs (separate z) and any other setting : default function.
     """
     fn, options = default_fn.func, default_fn.keywords
     new_shape = [int(n) for n in new_shape]
@@ -267,12 +269,17 @@ def _resample_image(data, new_shape, current_spacing, new_spacing, *args, defaul
         return default_fn(data, new_shape, current_spacing, new_spacing, *args, **kwargs)
     mx, my, mz = [_cubic_matrix(i, o) for i, o in zip(data.shape[1:], new_shape)]
     out = np.empty((len(data), *new_shape), dtype=np.float32)
-    for image, image_out in zip(data, out):
-        x = torch.from_numpy(image).double()
-        x = (mx @ x.flatten(1)).unflatten(1, x.shape[1:])
-        for i in range(len(x)):  # slice by slice, to limit the memory
-            image_out[i] = (my @ x[i] @ mz.T).numpy()
-        np.clip(image_out, image.min(), image.max(), out=image_out)  # as skimage
+    threads = torch.get_num_threads()
+    torch.set_num_threads(1)
+    try:
+        for image, image_out in zip(data, out):
+            x = torch.from_numpy(image).double()
+            x = (mx @ x.flatten(1)).unflatten(1, x.shape[1:])
+            for i in range(len(x)):  # slice by slice, to limit the memory
+                image_out[i] = (my @ x[i] @ mz.T).numpy()
+            np.clip(image_out, image.min(), image.max(), out=image_out)  # as skimage
+    finally:
+        torch.set_num_threads(threads)
     return out
 
 

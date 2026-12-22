@@ -1,9 +1,10 @@
-"""Resampling of the previous stage labels (cascade) : ConfigurationManagerSIAM must give exactly the labels of nnU-Net's
-default resampling. No model nor data needed : python -m pytest tests"""
+"""Resampling of the previous stage labels (cascade) : ConfigurationManagerSIAM must give the labels of nnU-Net's default
+resampling (for a factor 2, exactly ; else except ties). No model nor data needed : python -m pytest tests"""
 import pickle
 
 import numpy as np
 import pytest
+from skimage.transform import resize
 
 from nnunetv2.utilities.plans_handling.plans_handler import ConfigurationManager
 from SIAMpred.nn_prediction import ConfigurationManagerSIAM, torch_seg_resampling_settles_ties
@@ -49,12 +50,32 @@ def test_factor2_same_labels(name, lab):
     np.testing.assert_array_equal(a, b)
 
 
-def test_other_factor_default_path():
+@pytest.mark.parametrize('factor', [1.4, 1.5, 0.7, 1.13])
+@pytest.mark.parametrize('name,lab', list(_cases()))
+def test_other_factor_same_labels_except_ties(name, lab, factor):
     default, siam = _managers()
-    lab = np.random.default_rng(1).integers(0, 9, (20, 18, 15))
-    a, b = _resample(default, lab, 1.4), _resample(siam, lab, 1.4)
-    assert a.dtype == b.dtype
-    np.testing.assert_array_equal(a, b)
+    a, b = _resample(default, lab, factor)[0], _resample(siam, lab, factor)[0]
+    assert b.dtype != a.dtype  # torch path taken
+    where = np.nonzero(a != b)
+    if len(where[0]):  # nearly the same score : the torch ones are float16, rounded by at most 2 ** -12 each
+        scores = {c: resize((lab == c).astype(float), a.shape, 1, mode='edge', anti_aliasing=False)[where]
+                  for c in np.unique(lab)}
+        best = np.max(list(scores.values()), axis=0)
+        for labels in (a[where], b[where]):
+            np.testing.assert_allclose([scores[c][i] for i, c in enumerate(labels)], best, rtol=0, atol=2 ** -11 + 1e-5)
+
+
+@pytest.mark.parametrize('axis', [0, 1, 2])
+@pytest.mark.parametrize('thickness,planes', [(5., 90), (4.9, 88), (2., 36)])
+def test_thick_slices_same_labels_except_ties(axis, thickness, planes):
+    """in the plane, then nearest slice"""
+    default, siam = _managers()
+    lab = np.kron(np.random.default_rng(4).integers(0, 9, (9, 9, 8)), np.ones((1, 3, 3), int))
+    args = np.moveaxis(lab, 0, axis).astype(np.float32)[None], np.insert([38, 34], axis, planes), \
+        np.insert([.7, .7], axis, thickness), [.5] * 3
+    a, b = [np.moveaxis(np.asarray(m.resampling_fn_seg(args[0].copy(), *args[1:]))[0], axis, 0) for m in (default, siam)]
+    assert b.dtype != a.dtype and a.shape == b.shape == (planes, 38, 34)
+    assert np.mean(a != b) < 1e-3
 
 
 @pytest.mark.parametrize('seg_kwargs', [dict(MODEL4_SEG_KWARGS, order=3), dict(MODEL4_SEG_KWARGS, order=0)])
