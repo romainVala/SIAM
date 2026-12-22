@@ -29,6 +29,7 @@ from nnunetv2.utilities.plans_handling.plans_handler import ConfigurationManager
 from nnunetv2.configuration import ANISO_THRESHOLD
 from nnunetv2.preprocessing.resampling.default_resampling import determine_do_sep_z_and_axis, resample_data_or_seg_to_shape
 from nnunetv2.preprocessing.resampling.resample_torch import resample_torch_fornnunet
+from nnunetv2.preprocessing.preprocessors.default_preprocessor import DefaultPreprocessor
 from scipy import ndimage as ndi
 sys.stdout = sys.__stdout__
 
@@ -291,9 +292,60 @@ def _resample_image(data, new_shape, current_spacing, new_spacing, *args, defaul
     return out
 
 
+def _bounding_box(mask, margin=(0, 0, 0)):
+    """slices of the bounding box of a 3D mask, enlarged by margin (voxels per axis)"""
+    box = []
+    for axis, m in enumerate(margin):
+        index = np.flatnonzero(mask.any(axis=tuple(i for i in range(3) if i != axis)))
+        box.append(slice(max(int(index[0]) - m, 0), min(int(index[-1]) + 1 + m, mask.shape[axis])))
+    return tuple(box)
+
+
+class _NormalizedPreprocessor(DefaultPreprocessor):
+    """default preprocessing of an image that is already normalized"""
+    def _normalize(self, data, *args):
+        return data
+
+
+class PreprocessorSIAM(DefaultPreprocessor):
+    """
+    fast mode, second stage of the cascade : once normalized as a whole, the image is cropped to the head found by the
+    first stage, so that the tiles cover the head and not the whole field of view. Other cases : default preprocessing.
+    """
+    HEAD_MARGIN = 10  # mm
+
+    def run_case_npy(self, data, seg, properties, plans_manager, configuration_manager, dataset_json, return_seg=True):
+        # return_seg by name : nnU-Net looks for it in the signature
+        args = plans_manager, configuration_manager, dataset_json, return_seg
+        if (seg is None or not plans_manager.plans.get('siam_fast') or not (seg > 0).any() or not data.any()
+                or self._normalization_needs_nonzero_mask(configuration_manager)):
+            return super().run_case_npy(data, seg, properties, *args)
+        shape = data.shape[1:]
+        assert shape == seg.shape[1:], f'image {shape} and output of the previous stage {seg.shape[1:]} : other grid'
+        nonzero = _bounding_box((data != 0).any(axis=0))  # as nnU-Net : normalized on this part of the image
+        data = self._normalize(data[(slice(None), *nonzero)].astype(np.float32), None, configuration_manager,
+                               plans_manager.foreground_intensity_properties_per_channel)
+        seg = seg[(slice(None), *nonzero)]
+        head = _bounding_box(seg[0] > 0, [int(np.ceil(self.HEAD_MARGIN / s)) for s in properties['spacing']])
+        data, seg, properties = _NormalizedPreprocessor(verbose=self.verbose).run_case_npy(
+            data[(slice(None), *head)], seg[(slice(None), *head)], properties, *args)
+        # position in the whole image, in the axis order of the model
+        order = plans_manager.transpose_forward
+        start = [nonzero[i].start + head[i].start for i in order]
+        properties['shape_before_cropping'] = tuple(shape[i] for i in order)
+        properties['bbox_used_for_cropping'] = [[lo + o, hi + o] for (lo, hi), o in
+                                                zip(properties['bbox_used_for_cropping'], start)]
+        return data, seg, properties
+
+
 class ConfigurationManagerSIAM(ConfigurationManager):
-    """Configuration manager using _resample_labels and _resample_image (must stay at module level : pickled for nnUNet
-    workers)."""
+    """Configuration manager using _resample_labels, _resample_image and PreprocessorSIAM (must stay at module level :
+    pickled for nnUNet workers)."""
+    @property
+    def preprocessor_class(self):
+        default_class = super().preprocessor_class
+        return PreprocessorSIAM if default_class is DefaultPreprocessor else default_class
+
     @property
     def resampling_fn_data(self):
         return partial(_resample_image, default_fn=super().resampling_fn_data)
@@ -614,6 +666,7 @@ class nnUNetPredictorSIAM(nnUNetPredictorStreaming or nnUNetPredictor):
     save_highres = False        # toggled by nn_predict (False for the cascade low res stage)
     highres_spacing = None      # spacing of the final tissue model (set by nn_predict)
     highres_prefix = None
+    fast = False                # toggled by nn_predict : tiles with little overlap (and head only for the cascade)
     next_model = {}             # model folder -> (model folder, folds) predicted after it (set by nn_predict)
 
     def _compute_spacing_zoom(self):
@@ -642,6 +695,7 @@ class nnUNetPredictorSIAM(nnUNetPredictorStreaming or nnUNetPredictor):
                                                          load_weights_in_background=True, **kwargs)
         if model_training_output_dir in self.next_model:
             _read_ahead(*self.next_model[model_training_output_dir])
+        self.tile_step_size = 1.0 if self.fast else 0.5
         rw_name = self.plans_manager.plans['image_reader_writer']
         if rw_name not in COMPATIBLE_READERS:
             raise ValueError(f'reader {rw_name} : axis convention not checked with CanonicalNiftiIO')
@@ -663,6 +717,7 @@ class nnUNetPredictorSIAM(nnUNetPredictorStreaming or nnUNetPredictor):
         self.plans_manager.plans['siam_spacing_zoom'] = spacing_zoom
         self.plans_manager.plans['siam_auto_zoom_spacing'] = auto_zoom_spacing
         self.plans_manager.plans['siam_highres_prefix'] = self._compute_highres_prefix()
+        self.plans_manager.plans['siam_fast'] = self.fast
         self.plans_manager.__class__ = PlansManagerCanonical  # inject our reader/writer
         if torch_seg_resampling_settles_ties():  # before nnU-Net 2.9 the two resamplings do not give the same labels
             self.configuration_manager.__class__ = ConfigurationManagerSIAM
@@ -1087,11 +1142,13 @@ def _get_first_stage_paths(output_files, input_is_file, out_prefix, fname_noext)
 # ============================================================================
 def _predict_cascade_fullres(predictor, model_folder, folds, input_files, output_files_first_stage,
                              output_files, save_proba,
-                             num_processes_preprocessing, num_processes_segmentation_export):
+                             num_processes_preprocessing, num_processes_segmentation_export, fast=False):
     if _outputs_exist(model_folder, output_files, save_proba):
         return
     print(f"runing second cascade on {len(input_files)} first input {input_files[0]}, output {output_files[0]}")
+    predictor.fast = fast
     predictor.initialize_from_trained_model_folder(model_folder, folds)
+    predictor.fast = False
     predictor.predict_from_files_and_prev_seg(
         [[f] for f in input_files],
         [f + SEG_EXT for f in output_files_first_stage],
@@ -1177,8 +1234,10 @@ def _prepare_region_case(ti, il, reg, dic_lab, crop_to_mask=True, min_voxels=100
 
 def _predict_subregions(predictor, region_model_folders, region_folds, input_files, tissue_seg_files,
                         dirout1, num_processes_preprocessing, num_processes_segmentation_export,out_prefix,
-                        crop_to_mask=True, min_voxels=1000, max_subjects_in_memory=20, save_proba=False):
+                        crop_to_mask=True, min_voxels=1000, max_subjects_in_memory=20, save_proba=False,
+                        fast=False):
     """
+    fast : tiles with little overlap, except for the Lesion model (its output depends too much on the tiles)
     save_proba : also save the probabilities of the region models (npz, converted by _convert_proba_to_nifti
                  into proba_<prediction name> in the region folder)
     tissue_seg_files : tissue segmentations (without extension) used to define the masks
@@ -1229,6 +1288,7 @@ def _predict_subregions(predictor, region_model_folders, region_folds, input_fil
                 continue
             print(f"predicting subregion {region[ii]} on {len(cases[ii])} subjects")
             predictor.force_no_background = region[ii] != "Lesion"
+            predictor.fast = fast and region[ii] != "Lesion"
             try:
                 predictor.initialize_from_trained_model_folder(mfolder, efold)
                 predictor.predict_from_nnunet_arrays(
@@ -1238,7 +1298,7 @@ def _predict_subregions(predictor, region_model_folders, region_folds, input_fil
                     num_processes_preprocessing, num_processes_segmentation_export,
                     save_probabilities=save_proba)
             finally:
-                predictor.force_no_background = False  # do not pollute the next predictions
+                predictor.force_no_background = predictor.fast = False  # do not pollute the next predictions
         del cases
 
     region_output_files = [_region_pred_name(d, f, out_prefix) for d in dirout_list for f in input_files]
@@ -1264,6 +1324,7 @@ def nn_predict(
         zoom_highres_only=False,
         do_merge_regions=False,
         do_slicer_scene=False,
+        fast=False,
 ):
     """
     regions : list of region names (ex ['CSF', 'GM_allen', 'WM']), 'all' : all regions, [] : no region
@@ -1289,6 +1350,9 @@ def nn_predict(
     do_slicer_scene :
         if True (option --slicer_scene), 3D Slicer scenes are written at the end of the prediction (after
         regroup_regions), in the sub-folder slicer_scene of the output folder (see SIAMpred/slicer_scene.py)
+    fast :
+        if True (option --fast), tiles with as little overlap as possible instead of one half, for the second stage of the
+        cascade (on the head only, not the whole field of view) and the region models (not Lesion). Same folds
     save_highres :
         also save the predictions at the resolution of the final tissue model (prefix r05_, r075_ ...)
         for the final tissue model and the region models at the same resolution
@@ -1399,7 +1463,7 @@ def nn_predict(
             # second stage (full res) -> output_files
             _predict_cascade_fullres(predictor, fullres_model, fullres_fold, input_files,
                                      output_files_first_stage, output_files, save_proba,
-                                     num_processes_preprocessing, num_processes_segmentation_export)
+                                     num_processes_preprocessing, num_processes_segmentation_export, fast=fast)
         else:
             # first stage (tissue) -> Pre_*
             # model 4 --lowres (no second cascade stage) : the 1mm tissue is the final tissue output (same
@@ -1417,7 +1481,7 @@ def nn_predict(
             tissue_seg_files = output_files_first_stage if model_type == 'subregion' else output_files
             res = _predict_subregions(predictor, region_models, region_folds, input_files, tissue_seg_files, dirout1,
                                       num_processes_preprocessing, num_processes_segmentation_export, out_prefix,
-                                      save_proba=save_proba)
+                                      save_proba=save_proba, fast=fast)
             region_output_files = res['region_output_files']
 
     # ---- post-processing

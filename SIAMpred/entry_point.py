@@ -63,6 +63,12 @@ def main():
                              "the --lowres predictions never share a file. --lowres -r none : tissue only, "
                              "with -n 1 this is a very light version (ex: for a brain mask)")
 
+    parser.add_argument('--fast', action='store_true', required=False,
+                        help="faster prediction of the second (0.5mm) cascade stage and of the region models (not Lesion) : "
+                             "the tiles overlap as little as possible instead of by one half (most voxels are predicted once "
+                             "per fold instead of up to 8 times), and for the cascade they cover the head only instead "
+                             "of the whole field of view. Same models and folds (see also -n and --lowres)")
+
     parser.add_argument('--save_proba', action='store_true', required=False,
                         help="add this flag, to also save 4D model output (probabilities per class) : proba_<prediction name> "
                              "for the tissue, and for each sub-region model of -r in its region folder (reg_*/, "
@@ -160,6 +166,7 @@ def main():
                save_highres = args.HR,
                do_merge_regions = args.regroup_regions,
                do_slicer_scene = args.slicer_scene,
+               fast = args.fast,
                )
 
 

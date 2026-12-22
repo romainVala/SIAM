@@ -31,7 +31,7 @@ Output of `siam-pred -h`:
 
 ```
 usage: siam-pred [-h] -i INPUT [-o OUTPUT] [-device DEVICE] [--verbose] [-m MODEL] [-n NB_FOLD] [-r REGION] [--lowres]
-                 [--save_proba] [--regroup_regions] [--slicer_scene] [--zoom ZOOM] [--zoom_highres_only]
+                 [--fast] [--save_proba] [--regroup_regions] [--slicer_scene] [--zoom ZOOM] [--zoom_highres_only]
                  [-nbworker NBWORKER] [--HR]
 
 options:
@@ -62,6 +62,10 @@ options:
                         or with -o test : siamV04test_res1mm_*), so that the default and the --lowres predictions
                         never share a file. --lowres -r none : tissue only, with -n 1 this is a very light version
                         (ex: for a brain mask)
+  --fast                faster prediction of the second (0.5mm) cascade stage and of the region models (not Lesion) :
+                        the tiles overlap as little as possible instead of by one half (most voxels are predicted once
+                        per fold instead of up to 8 times), and for the cascade they cover the head only instead of the
+                        whole field of view. Same models and folds (see also -n and --lowres)
   --save_proba          add this flag, to also save 4D model output (probabilities per class) :
                         proba_<prediction name> for the tissue, and for each sub-region model of -r in its
                         region folder (reg_*/, on the cropped grid of the region prediction, background
@@ -106,6 +110,7 @@ files (one per model and per fold): only the models needed by your command are d
 siam-pred -i INPUT -m 4                      # tissue (cascade 0.5mm) + all the region models
 siam-pred -i INPUT -m 4 -r CSF,GM_allen,WM   # tissue + only these 3 region models
 siam-pred -i INPUT -m 4 -r none              # tissue only
+siam-pred -i INPUT -m 4 --fast               # same models, fewer tiles
 siam-pred -i INPUT -m 4 --lowres             # no 0.5mm cascade stage : tissue at 1mm + all the region models, outputs siamV04_res1mm_*
 siam-pred -i INPUT -m 4 --lowres -r none     # tissue only, at 1mm (only the low res model)
 siam-pred -i INPUT -m 4 --lowres -r none -n 1  # very light version : first fold of the low res model only (ex: brain mask)
@@ -116,6 +121,10 @@ siam-pred -i INPUT -m 4 --lowres -r none -n 1  # very light version : first fold
   The 1 mm region models are separate weights : using both the default and the `--lowres` prediction downloads both versions.
   `_res1mm_` is added to the output prefix (folder `siamV04_res1mm`, files `siamV04_res1mm_*` ; with `-o test` :
   `siamV04test_res1mm_*`), so a default and a `--lowres` prediction of the same input never share (or reuse) a file.
+- `--fast` : same models, resolution and folds, but the 0.5 mm cascade stage and the region models (not Lesion) are applied
+  to tiles that overlap as little as possible instead of by one half. The cascade stage is also restricted to the head found
+  by the 1 mm stage (+ 10 mm). The outputs have the same names as without `--fast`, and existing outputs are not
+  recomputed : use another `-o` to compare both.
 - `-r` : comma separated list of region names: CSF, GM_AssN (GM sub-regions from AssemblyNet), GM_allen, WM, Cereb, deep_nuclei, Thal, Head, Skull, Lesion
   (an unknown name prints the list of available regions)
 - `-n N` : only the first N folds of each model are used (and downloaded)

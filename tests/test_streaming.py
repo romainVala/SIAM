@@ -1,5 +1,5 @@
 """Streaming inference of nnUNetPredictorSIAM (nnU-Net >= 2.9) : same labels as the default inference, on the input grid and
-at the model resolution (--HR).
+at the model resolution (--HR). Preprocessing of the fast mode : the head only, same values as the whole image.
 No model nor data needed (small random networks, on the cpu) : python -m pytest tests"""
 from unittest import mock
 
@@ -8,15 +8,17 @@ import pytest
 import torch
 import torch.nn.functional as F
 from dynamic_network_architectures.architectures.unet import PlainConvUNet
+from scipy import ndimage as ndi
 
 from nnunetv2.inference.export_prediction import convert_predicted_logits_to_segmentation_with_correct_shape
 from nnunetv2.utilities.label_handling.label_handling import LabelManager, convert_labelmap_to_one_hot
 from nnunetv2.utilities.plans_handling.plans_handler import PlansManager
 import SIAMpred.nn_prediction as nnp
-from SIAMpred.nn_prediction import ConfigurationManagerSIAM, nnUNetPredictorSIAM
+from SIAMpred.nn_prediction import ConfigurationManagerSIAM, PreprocessorSIAM, nnUNetPredictorSIAM
 
 if nnp.nnUNetPredictorStreaming is None:
     pytest.skip('nnU-Net without streaming inference', allow_module_level=True)
+from nnunetv2.preprocessing.preprocessors.default_preprocessor import skip_seg_kwargs  # nnU-Net >= 2.9
 
 ORDERS = [([0, 1, 2], [0, 1, 2]), ([1, 2, 0], [2, 0, 1])]  # transpose_forward, transpose_backward
 RESAMPLING = {'order': 1, 'order_z': 0, 'force_separate_z': None}  # plans of model 4
@@ -32,7 +34,7 @@ def _small_net(num_classes, seed, num_inputs=1):
     return net.eval()
 
 
-def _managers(spacing, order=ORDERS[0], previous_stage=None):
+def _managers(spacing, order=ORDERS[0], fast=False, previous_stage=None):
     kwargs = {f'resampling_fn_{k}_kwargs': dict(RESAMPLING, is_seg=k == 'seg', order=3 if k == 'data' else 1)
               for k in ('data', 'seg', 'probabilities')}
     conf = ConfigurationManagerSIAM({
@@ -40,7 +42,7 @@ def _managers(spacing, order=ORDERS[0], previous_stage=None):
         'preprocessor_name': 'DefaultPreprocessor', 'normalization_schemes': ['ZScoreNormalization'],
         'use_mask_for_norm': [False], **kwargs,
         **{f'resampling_fn_{k}': 'resample_data_or_seg_to_shape' for k in ('data', 'seg', 'probabilities')}})
-    plans = PlansManager({'transpose_forward': order[0], 'transpose_backward': order[1],
+    plans = PlansManager({'transpose_forward': order[0], 'transpose_backward': order[1], 'siam_fast': fast,
                           'foreground_intensity_properties_per_channel': {'0': {}}})
     return plans, conf
 
@@ -99,6 +101,52 @@ def test_same_labels_as_default(order, num_classes, folds, no_background, model_
         assert np.mean(a != b) < 2e-3  # float16 rounding : other order of the sums
     if no_background:
         assert (seg_highres > 0).all()
+
+
+@pytest.mark.parametrize('order', ORDERS)
+def test_fast_mode_crops_to_the_head(order):
+    rng = np.random.default_rng(0)
+    shape = (60, 64, 56)
+    image = ndi.gaussian_filter(rng.standard_normal(shape), 1.5).astype(np.float32)[None] * 100 + 300
+    image[:, :3] = 0  # empty border, left out of the normalization by nnU-Net
+    head = np.zeros((1, *shape), np.float32)
+    head[0, 20:40, 22:45, 18:30] = 1
+    dataset = {'labels': {'background': 0, 'head': 1}}
+    out = {}
+    for fast in (False, True):
+        plans, conf = _managers([.5] * 3, order, fast)
+        assert conf.preprocessor_class is PreprocessorSIAM
+        out[fast] = PreprocessorSIAM(verbose=False).run_case_npy(image, head, {'spacing': [1.] * 3}, plans, conf, dataset)
+    (data, seg, prop), (data_fast, seg_fast, prop_fast) = out[False], out[True]
+    box = [[20 - 10, 40 + 10], [22 - 10, 45 + 10], [18 - 10, 30 + 10]]  # margin of 10 mm
+    assert prop_fast['bbox_used_for_cropping'] == [box[i] for i in order[0]]
+    assert tuple(prop_fast['shape_before_cropping']) == tuple(prop['shape_before_cropping'])
+    start = [lo for lo, _ in prop['bbox_used_for_cropping']]
+    crop = tuple(slice(2 * (box[i][0] - s), 2 * (box[i][1] - s)) for i, s in zip(order[0], start))
+    np.testing.assert_array_equal(np.maximum(seg_fast[0], 0), np.maximum(seg[0][crop], 0))
+    inside = (0, *[slice(12, -12)] * 3)  # away from the border of the crop, where the splines differ
+    np.testing.assert_allclose(data_fast[0][inside[1:]], data[0][crop][inside[1:]], atol=1e-3)
+
+
+@pytest.mark.parametrize('fast', [False, True])
+def test_other_grid_than_the_previous_stage(fast):
+    """ex : output of the first stage of a previous run, for an input replaced since"""
+    plans, conf = _managers([.5] * 3, fast=fast)
+    image, labels = np.ones((1, 20, 18, 16), np.float32), np.ones((1, 16, 18, 16), np.float32)
+    with pytest.raises(AssertionError):
+        PreprocessorSIAM(verbose=False).run_case_npy(image, labels, {'spacing': [1.] * 3}, plans, conf, {'labels': {}})
+
+
+def test_no_nonzero_mask_without_previous_stage():
+    """nnU-Net looks for return_seg in the signature, to leave out the mask that is not used"""
+    assert skip_seg_kwargs(PreprocessorSIAM(verbose=False).run_case_npy) == {'return_seg': False}
+    plans, conf = _managers([.5] * 3)
+    image = np.random.default_rng(0).normal(size=(1, 20, 18, 16)).astype(np.float32)
+    image[:, :3] = 0
+    (a, mask, _), (b, none, _) = [PreprocessorSIAM(verbose=False).run_case_npy(
+        image, None, {'spacing': [1.] * 3}, plans, conf, {'labels': {}}, return_seg=r) for r in (True, False)]
+    assert mask is not None and none is None
+    np.testing.assert_array_equal(a, b)
 
 
 def test_previous_stage_labels_in_one_channel():
