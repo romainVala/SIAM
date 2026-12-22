@@ -1,9 +1,10 @@
 import os.path
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
-import glob, inspect, json, re
+import glob, inspect, json, queue, re, threading, time
 
 import shutil
 import torch, numpy as np
@@ -15,12 +16,20 @@ from batchgenerators.utilities.file_and_folder_operations import join, maybe_mkd
 sys.stdout = open(os.devnull, 'w')
 from nnunetv2.inference.predict_from_raw_data import nnUNetPredictor
 import nnunetv2.inference.predict_from_raw_data as _nnunet_pfrd
-from nnunetv2.inference.export_prediction import export_prediction_from_logits as _nnunet_export_prediction_from_logits
+from nnunetv2.inference.export_prediction import export_prediction_from_logits as _nnunet_export_prediction_from_logits, \
+    convert_predicted_logits_to_segmentation_with_correct_shape
+from nnunetv2.inference.data_iterators import preprocess_fromfiles_save_to_queue, preprocess_fromnpy_save_to_queue
+try:  # nnU-Net >= 2.9
+    from nnunetv2.inference.predict_streaming import nnUNetPredictorStreaming, nearest_source_index
+except ImportError:
+    nnUNetPredictorStreaming = None
 from nnunetv2.imageio.base_reader_writer import BaseReaderWriter
+from nnunetv2.utilities.label_handling.label_handling import determine_num_input_channels
 from nnunetv2.utilities.plans_handling.plans_handler import ConfigurationManager, PlansManager
 from nnunetv2.configuration import ANISO_THRESHOLD
 from nnunetv2.preprocessing.resampling.default_resampling import determine_do_sep_z_and_axis, resample_data_or_seg_to_shape
 from nnunetv2.preprocessing.resampling.resample_torch import resample_torch_fornnunet
+from nnunetv2.preprocessing.preprocessors.default_preprocessor import DefaultPreprocessor
 from scipy import ndimage as ndi
 sys.stdout = sys.__stdout__
 
@@ -235,12 +244,13 @@ def _torch_seg_kwargs(default_fn):
 
 def _resample_labels(data, new_shape, *args, default_fn, torch_kwargs, **kwargs):
     """
-    Labels of the previous stage (cascade). A 1 mm input is resampled by exactly 2 : the interpolation weights are then
-    exact in floating point, and the torch implementation of nnU-Net gives the same labels as the default one (skimage,
-    one thread, one call per label), more than 10 times faster. Any other factor, or plans without a torch equivalent
-    (torch_kwargs None) : default function.
+    Labels of the previous stage (cascade), with the torch implementation of nnU-Net : about 10 times faster than the
+    default one (skimage, one thread, one call per label). Same labels for a 1 mm input (resampled by exactly 2 : the
+    interpolation weights are exact in floating point). For any other factor, the labels can only differ where two of
+    them have nearly the same score (less than 0.0005 apart, the torch scores are float16 : 5 voxels per million for a
+    0.7 mm input). Plans without a torch equivalent (torch_kwargs None) : default function.
     """
-    if torch_kwargs is not None and [int(n) for n in new_shape] == [2 * n for n in data.shape[1:]]:
+    if torch_kwargs is not None:
         return resample_torch_fornnunet(data, new_shape, *args, is_seg=True, **{**torch_kwargs, **kwargs})
     return default_fn(data, new_shape, *args, **kwargs)
 
@@ -256,7 +266,8 @@ def _resample_image(data, new_shape, current_spacing, new_spacing, *args, defaul
     """
     Cubic resampling of the input image. The cubic spline is separable : one matrix product per axis (float64) gives the
     values of the default function (skimage, one thread, 64 neighbours per voxel) up to the float32 rounding, about 10
-    times faster. Anisotropic inputs (separate z) and any other setting : default function.
+    times faster. One thread too : the products are too small to share, more threads are slower, and much slower when
+    several preprocessing workers run together. Anisotropic inputs (separate z) and any other setting : default function.
     """
     fn, options = default_fn.func, default_fn.keywords
     new_shape = [int(n) for n in new_shape]
@@ -267,18 +278,74 @@ def _resample_image(data, new_shape, current_spacing, new_spacing, *args, defaul
         return default_fn(data, new_shape, current_spacing, new_spacing, *args, **kwargs)
     mx, my, mz = [_cubic_matrix(i, o) for i, o in zip(data.shape[1:], new_shape)]
     out = np.empty((len(data), *new_shape), dtype=np.float32)
-    for image, image_out in zip(data, out):
-        x = torch.from_numpy(image).double()
-        x = (mx @ x.flatten(1)).unflatten(1, x.shape[1:])
-        for i in range(len(x)):  # slice by slice, to limit the memory
-            image_out[i] = (my @ x[i] @ mz.T).numpy()
-        np.clip(image_out, image.min(), image.max(), out=image_out)  # as skimage
+    threads = torch.get_num_threads()
+    torch.set_num_threads(1)
+    try:
+        for image, image_out in zip(data, out):
+            x = torch.from_numpy(image).double()
+            x = (mx @ x.flatten(1)).unflatten(1, x.shape[1:])
+            for i in range(len(x)):  # slice by slice, to limit the memory
+                image_out[i] = (my @ x[i] @ mz.T).numpy()
+            np.clip(image_out, image.min(), image.max(), out=image_out)  # as skimage
+    finally:
+        torch.set_num_threads(threads)
     return out
 
 
+def _bounding_box(mask, margin=(0, 0, 0)):
+    """slices of the bounding box of a 3D mask, enlarged by margin (voxels per axis)"""
+    box = []
+    for axis, m in enumerate(margin):
+        index = np.flatnonzero(mask.any(axis=tuple(i for i in range(3) if i != axis)))
+        box.append(slice(max(int(index[0]) - m, 0), min(int(index[-1]) + 1 + m, mask.shape[axis])))
+    return tuple(box)
+
+
+class _NormalizedPreprocessor(DefaultPreprocessor):
+    """default preprocessing of an image that is already normalized"""
+    def _normalize(self, data, *args):
+        return data
+
+
+class PreprocessorSIAM(DefaultPreprocessor):
+    """
+    fast mode, second stage of the cascade : once normalized as a whole, the image is cropped to the head found by the
+    first stage, so that the tiles cover the head and not the whole field of view. Other cases : default preprocessing.
+    """
+    HEAD_MARGIN = 10  # mm
+
+    def run_case_npy(self, data, seg, properties, plans_manager, configuration_manager, dataset_json, return_seg=True):
+        # return_seg by name : nnU-Net looks for it in the signature
+        args = plans_manager, configuration_manager, dataset_json, return_seg
+        if (seg is None or not plans_manager.plans.get('siam_fast') or not (seg > 0).any() or not data.any()
+                or self._normalization_needs_nonzero_mask(configuration_manager)):
+            return super().run_case_npy(data, seg, properties, *args)
+        shape = data.shape[1:]
+        assert shape == seg.shape[1:], f'image {shape} and output of the previous stage {seg.shape[1:]} : other grid'
+        nonzero = _bounding_box((data != 0).any(axis=0))  # as nnU-Net : normalized on this part of the image
+        data = self._normalize(data[(slice(None), *nonzero)].astype(np.float32), None, configuration_manager,
+                               plans_manager.foreground_intensity_properties_per_channel)
+        seg = seg[(slice(None), *nonzero)]
+        head = _bounding_box(seg[0] > 0, [int(np.ceil(self.HEAD_MARGIN / s)) for s in properties['spacing']])
+        data, seg, properties = _NormalizedPreprocessor(verbose=self.verbose).run_case_npy(
+            data[(slice(None), *head)], seg[(slice(None), *head)], properties, *args)
+        # position in the whole image, in the axis order of the model
+        order = plans_manager.transpose_forward
+        start = [nonzero[i].start + head[i].start for i in order]
+        properties['shape_before_cropping'] = tuple(shape[i] for i in order)
+        properties['bbox_used_for_cropping'] = [[lo + o, hi + o] for (lo, hi), o in
+                                                zip(properties['bbox_used_for_cropping'], start)]
+        return data, seg, properties
+
+
 class ConfigurationManagerSIAM(ConfigurationManager):
-    """Configuration manager using _resample_labels and _resample_image (must stay at module level : pickled for nnUNet
-    workers)."""
+    """Configuration manager using _resample_labels, _resample_image and PreprocessorSIAM (must stay at module level :
+    pickled for nnUNet workers)."""
+    @property
+    def preprocessor_class(self):
+        default_class = super().preprocessor_class
+        return PreprocessorSIAM if default_class is DefaultPreprocessor else default_class
+
     @property
     def resampling_fn_data(self):
         return partial(_resample_image, default_fn=super().resampling_fn_data)
@@ -308,23 +375,8 @@ def _label_mask(data, labels):
     return mask
 
 
-def _export_highres(predicted_logits, properties, plans_manager, dataset_json, output_file_truncated, prefix):
-    """
-    Segmentation at the model resolution, uncropped into a full high res grid.
-    Saved in canonical (RAS) orientation, with the affine matching the nnUNet resampling
-    (edge aligned, effective voxel size = cropped extent / resampled shape).
-    Sub-regions : restricted to the region label of the high res tissue prediction.
-    """
-    st = properties['siam_stuff']
-    output_file = _highres_name(output_file_truncated, prefix) + SEG_EXT
-    hm = st.get('highres_mask')
-    if hm is not None and not os.path.isfile(hm['file']):
-        print(f'WARNING no high res tissue prediction {hm["file"]} : high res output {output_file} skipped')
-        return
-    if isinstance(dataset_json, str):
-        dataset_json = load_json(dataset_json)
-    label_manager = plans_manager.get_label_manager(dataset_json)
-
+def _highres_labels(predicted_logits, label_manager):
+    """Segmentation at the model resolution (numpy, axis order of the model) from the logits"""
     logits = torch.from_numpy(predicted_logits) if isinstance(predicted_logits, np.ndarray) else predicted_logits
     if logits.ndim != 4:
         raise ValueError('save_highres is only supported for 3d configurations')
@@ -337,6 +389,30 @@ def _export_highres(predicted_logits, properties, plans_manager, dataset_json, o
             for z in range(logits.shape[1]):
                 seg[z] = logits[:, z].float().argmax(0)
             seg = seg.numpy()
+    return seg
+
+
+def _export_highres(predicted_logits, properties, plans_manager, dataset_json, output_file_truncated, prefix):
+    """Segmentation at the model resolution from the logits, see _save_highres"""
+    if isinstance(dataset_json, str):
+        dataset_json = load_json(dataset_json)
+    seg = _highres_labels(predicted_logits, plans_manager.get_label_manager(dataset_json))
+    _save_highres(seg, properties, plans_manager, output_file_truncated, prefix)
+
+
+def _save_highres(seg, properties, plans_manager, output_file_truncated, prefix):
+    """
+    Segmentation at the model resolution, uncropped into a full high res grid.
+    Saved in canonical (RAS) orientation, with the affine matching the nnUNet resampling
+    (edge aligned, effective voxel size = cropped extent / resampled shape).
+    Sub-regions : restricted to the region label of the high res tissue prediction.
+    """
+    st = properties['siam_stuff']
+    output_file = _highres_name(output_file_truncated, prefix) + SEG_EXT
+    hm = st.get('highres_mask')
+    if hm is not None and not os.path.isfile(hm['file']):
+        print(f'WARNING no high res tissue prediction {hm["file"]} : high res output {output_file} skipped')
+        return
 
     # all shapes / bbox below are in nnUNet transposed order (transpose_forward)
     n_crop = np.array(properties['shape_after_cropping_and_before_resampling'], dtype=float)
@@ -389,6 +465,61 @@ def _export_prediction_from_logits_siam(predicted_array_or_file, properties_dict
 # predict_from_data_iterator looks up this global at call time : inject our export
 # (the original is imported from export_prediction, so a module reload cannot wrap twice)
 _nnunet_pfrd.export_prediction_from_logits = _export_prediction_from_logits_siam
+
+
+# ============================================================================
+# Streaming inference (nnU-Net >= 2.9)
+# ============================================================================
+class _InputGridSegmentation:
+    """
+    Segmentation on the input grid, from the logits at the model resolution given plane by plane by the streaming
+    prediction (which calls begin and put, as for its writer of the probabilities). Same resampling as the streaming
+    prediction itself : with --HR one pass of the network gives both resolutions.
+    """
+    def __init__(self, predictor, properties, source_shape):
+        self.predictor, self.properties = predictor, properties
+        self.source, self.target = list(source_shape), list(properties['shape_after_cropping_and_before_resampling'])
+
+    def begin(self, slab_axis):
+        p, a = self.predictor, slab_axis
+        self.perm = [a] + [i for i in range(3) if i != a]
+        source, self.shape = [self.source[i] for i in self.perm], [self.target[i] for i in self.perm]
+        separate_z = p.separate_z_for_case(self.properties)  # (low resolution axis, rule) or None
+        self.select = None
+        if separate_z is not None and separate_z[0] != a:
+            k = self.perm.index(separate_z[0])
+            self.select = k, nearest_source_index(source[k], self.shape[k], separate_z[1]).to(p.device)
+        rule = separate_z[1] if separate_z is not None and separate_z[0] == a else None
+        maps = p._slab_coordinate_map(source[0], self.shape[0], p.device, rule)
+        self.lower, self.upper, self.weight = [m.tolist() for m in maps]
+        self.seg = torch.zeros(self.shape, dtype=p._seg_dtype(), device=p.device)
+        self.planes, self.done = {}, 0
+
+    def put(self, j, logits):
+        if self.select is not None:
+            logits = logits.index_select(*self.select)
+        self.planes[j] = torch.nn.functional.interpolate(logits[None], size=self.shape[1:], mode='bilinear',
+                                                         align_corners=False)[0]
+        while self.done < self.shape[0] and max(self.lower[self.done], self.upper[self.done]) <= j:
+            i0, i1, w = self.lower[self.done], self.upper[self.done], self.weight[self.done]
+            plane = self.planes[i0] if i0 == i1 else (1.0 - w) * self.planes[i0] + w * self.planes[i1]
+            self.seg[self.done] = self.predictor._reduce_to_seg(plane, self.seg.dtype)
+            self.done += 1
+        needed = min(self.lower[self.done], self.upper[self.done]) if self.done < self.shape[0] else j + 1
+        self.planes = {i: plane for i, plane in self.planes.items() if i >= needed}
+
+    def result(self):
+        seg = self.seg.permute([self.perm.index(i) for i in range(3)]).cpu().numpy()
+        return self.predictor._revert_geometry(seg, self.properties)
+
+
+def _export_segmentation_siam(segmentation, properties, output_file_truncated, plans_manager, file_ending):
+    """Writes the output of nnUNetPredictorSIAM._predict_case (module level : pickled for the export workers)."""
+    segmentation, seg_highres = segmentation
+    if seg_highres is not None:
+        _save_highres(seg_highres, properties, plans_manager, output_file_truncated,
+                      plans_manager.plans['siam_highres_prefix'])
+    plans_manager.image_reader_writer_class().write_seg(segmentation, output_file_truncated + file_ending, properties)
 
 
 # ============================================================================
@@ -470,8 +601,51 @@ def check_nnunet_can_load(model_folder):
         f'If nnU-Net is your own clone (pip install -e of nnUNet), update it to the current master instead.')
 
 
-class nnUNetPredictorSIAM(nnUNetPredictor):
+@contextmanager
+def _no_random_init():
+    """no random values for the weights of the networks built in this context (2 s per network) : they are all replaced
+    by those of the checkpoint (strict load_state_dict)"""
+    names = ['kaiming_normal_', 'kaiming_uniform_', 'uniform_', 'normal_', 'trunc_normal_']
+    functions = {name: getattr(torch.nn.init, name) for name in names}
+    try:
+        for name in names:
+            setattr(torch.nn.init, name, lambda tensor, *args, **kwargs: tensor)
+        yield
+    finally:
+        for name, function in functions.items():
+            setattr(torch.nn.init, name, function)
+
+
+def _pin_once(params):
+    """copy of a state dict in pinned memory, where the names of a same tensor still share it"""
+    pinned = {}
+    for v in params.values():
+        key = (v.data_ptr(), v.shape, v.stride(), v.dtype)
+        if key not in pinned:
+            pinned[key] = v.cpu().pin_memory()
+    return {k: pinned[(v.data_ptr(), v.shape, v.stride(), v.dtype)] for k, v in params.items()}
+
+
+def _read_ahead(model_folder, folds):
+    """ask the system to read the weights of a model (in the background, into its file cache)"""
+    if not hasattr(os, 'posix_fadvise'):  # Linux only
+        return
+    for fold in folds:
+        for f in glob.glob(join(model_folder, f'fold_{fold}', 'checkpoint_final.*')):
+            fd = os.open(f, os.O_RDONLY)
+            try:
+                os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_WILLNEED)
+            except OSError:  # not supported by this file system
+                pass
+            finally:
+                os.close(fd)
+
+
+class nnUNetPredictorSIAM(nnUNetPredictorStreaming or nnUNetPredictor):
     """
+    - streaming inference of nnU-Net >= 2.9 : logits resampled and reduced to labels on the device, one plane at a time,
+      instead of written to the RAM and sent to a worker. A single case is processed without any worker process.
+      With save_probabilities, on MPS, or with an older nnU-Net : default inference
     - force_no_background : label 0 cannot be predicted (sub-regions)
     - CanonicalNiftiIO reader : no toCano_ file written on disk
     - zoom : 0 header spacing / >0 header spacing * zoom (per axis) / -1 auto zoom to the final tissue model spacing
@@ -482,6 +656,9 @@ class nnUNetPredictorSIAM(nnUNetPredictor):
     # -1e4 and not -inf : logits are float16 in nnUNet (max ~65504),
     # and -inf would give NaN when the logits are resampled (spline)
     BG_LOGIT = -1e4
+    # streaming : float16 sum weighted by the gaussian (max 10). At most (8 tiles that nearly coincide, 5 folds)
+    # 10 * 8 * 5 * 100 < 65504
+    BG_LOGIT_TILE = -1e2
     zoom = 0
     auto_zoom_spacing = None    # zoom -1 : spacing of the final tissue model (set by nn_predict)
     zoom_highres_only = False   # zoom only for the models at the final tissue model spacing (set by nn_predict)
@@ -489,6 +666,8 @@ class nnUNetPredictorSIAM(nnUNetPredictor):
     save_highres = False        # toggled by nn_predict (False for the cascade low res stage)
     highres_spacing = None      # spacing of the final tissue model (set by nn_predict)
     highres_prefix = None
+    fast = False                # toggled by nn_predict : tiles with little overlap (and head only for the cascade)
+    next_model = {}             # model folder -> (model folder, folds) predicted after it (set by nn_predict)
 
     def _compute_spacing_zoom(self):
         """zoom > 0 : factor applied to the header spacing of each case (per axis)"""
@@ -506,7 +685,17 @@ class nnUNetPredictorSIAM(nnUNetPredictor):
 
     def initialize_from_trained_model_folder(self, model_training_output_dir, *args, **kwargs):
         check_nnunet_can_load(model_training_output_dir)
-        super().initialize_from_trained_model_folder(model_training_output_dir, *args, **kwargs)
+        if nnUNetPredictorStreaming is not None:
+            self.restore_head()  # state of the previous model
+        with _no_random_init():
+            if nnUNetPredictorStreaming is None:
+                super().initialize_from_trained_model_folder(model_training_output_dir, *args, **kwargs)
+            else:  # weights read in the background, during the preprocessing of the first case
+                self.initialize_from_folder_base_trainer(model_training_output_dir, *args,
+                                                         load_weights_in_background=True, **kwargs)
+        if model_training_output_dir in self.next_model:
+            _read_ahead(*self.next_model[model_training_output_dir])
+        self.tile_step_size = 1.0 if self.fast else 0.5
         rw_name = self.plans_manager.plans['image_reader_writer']
         if rw_name not in COMPATIBLE_READERS:
             raise ValueError(f'reader {rw_name} : axis convention not checked with CanonicalNiftiIO')
@@ -528,6 +717,7 @@ class nnUNetPredictorSIAM(nnUNetPredictor):
         self.plans_manager.plans['siam_spacing_zoom'] = spacing_zoom
         self.plans_manager.plans['siam_auto_zoom_spacing'] = auto_zoom_spacing
         self.plans_manager.plans['siam_highres_prefix'] = self._compute_highres_prefix()
+        self.plans_manager.plans['siam_fast'] = self.fast
         self.plans_manager.__class__ = PlansManagerCanonical  # inject our reader/writer
         if torch_seg_resampling_settles_ties():  # before nnU-Net 2.9 the two resamplings do not give the same labels
             self.configuration_manager.__class__ = ConfigurationManagerSIAM
@@ -536,10 +726,140 @@ class nnUNetPredictorSIAM(nnUNetPredictor):
     def predict_logits_from_preprocessed_data(self, data: torch.Tensor) -> torch.Tensor:
         prediction = super().predict_logits_from_preprocessed_data(data)
         if self.force_no_background:
-            if self.label_manager.has_regions:
-                raise ValueError('force_no_background not compatible with a region-based model (sigmoid)')
+            self._check_no_background()
             prediction[0] = self.BG_LOGIT
         return prediction
+
+    def _check_no_background(self):
+        if self.label_manager.has_regions:
+            raise ValueError('force_no_background not compatible with a region-based model (sigmoid)')
+
+    # ---- streaming inference (nnU-Net >= 2.9)
+    def _one_hot_labels(self, x):
+        """the last channel of the tiles, if it is the labels of the previous stage (see _load_and_preprocess_single_case),
+        as one channel per label"""
+        if x.shape[1] == determine_num_input_channels(self.plans_manager, self.configuration_manager, self.dataset_json):
+            return x
+        labels = torch.tensor(self.label_manager.foreground_labels, dtype=x.dtype, device=x.device).view(1, -1, *[1] * (x.ndim - 2))
+        return torch.cat((x[:, :-1], (x[:, -1:] == labels).to(x.dtype)), dim=1)
+
+    def _internal_maybe_mirror_and_predict(self, x):
+        x = self._one_hot_labels(x)
+        prediction = super()._internal_maybe_mirror_and_predict(x)
+        if self.force_no_background and getattr(self, '_detached_head', None) is None:
+            self._check_no_background()
+            prediction[:, 0] = self.BG_LOGIT_TILE
+        return prediction
+
+    def _stacked_head(self, device):
+        """output layer applied by the streaming inference, when the network returns its last features"""
+        weight, bias = super()._stacked_head(device)
+        if self.force_no_background:
+            self._check_no_background()
+            weight, bias = weight.clone(), bias.clone()
+            weight[0], bias[0] = 0, self.BG_LOGIT
+        return weight, bias
+
+    def _predict_case(self, data, properties, slab_axis, ring_dtype, probabilities_file=None):
+        """(segmentation on the input grid, segmentation at the model resolution or None)"""
+        try:
+            return self._predict_case_streaming(data, properties, slab_axis, ring_dtype)
+        except torch.cuda.OutOfMemoryError:
+            print('Not enough GPU memory for the streaming inference : default inference')
+        torch.cuda.empty_cache()
+        self.restore_head()
+        logits = self.predict_logits_from_preprocessed_data(data).numpy()
+        seg_highres = None
+        if self.plans_manager.plans.get('siam_highres_prefix') is not None:
+            seg_highres = _highres_labels(logits, self.label_manager)
+        return convert_predicted_logits_to_segmentation_with_correct_shape(
+            logits, self.plans_manager, self.configuration_manager, self.label_manager, properties), seg_highres
+
+    def _predict_case_streaming(self, data, properties, slab_axis, ring_dtype):
+        if self.plans_manager.plans.get('siam_highres_prefix') is None:
+            return super()._predict_case(data, properties, slab_axis, ring_dtype), None
+        shape = tuple(data.shape[1:])
+        input_grid = _InputGridSegmentation(self, properties, shape)
+        model_grid = dict(properties, spacing=_model_spacing_before_transpose(self.plans_manager,
+                                                                              self.configuration_manager),
+                          shape_after_cropping_and_before_resampling=shape, shape_before_cropping=shape,
+                          bbox_used_for_cropping=[[0, n] for n in shape])
+        seg_highres = self._predict_and_export_streaming(data, model_grid, slab_axis, ring_dtype, input_grid)
+        # _save_highres : axis order of the model
+        return input_grid.result(), seg_highres.transpose(self.plans_manager.transpose_forward)
+
+    def _internal_get_data_iterator_from_lists_of_filenames(self, *args, **kwargs):
+        return self._single_case(preprocess_fromfiles_save_to_queue, *args) or \
+            super()._internal_get_data_iterator_from_lists_of_filenames(*args, **kwargs)
+
+    def get_data_iterator_from_raw_npy_data(self, images, segs_from_prev_stage, properties, truncated_ofname,
+                                            num_processes=3):
+        return self._single_case(preprocess_fromnpy_save_to_queue, images, segs_from_prev_stage, properties,
+                                 truncated_ofname, num_processes) or \
+            super().get_data_iterator_from_raw_npy_data(images, segs_from_prev_stage, properties, truncated_ofname,
+                                                        num_processes)
+
+    def _place_fold_weights(self):
+        """
+        As nnU-Net (weights of the folds in pinned memory), but each tensor is copied once : the networks give several
+        names to the same weights (the decoder also holds the encoder), 7.2 GB in all for 5 folds instead of 1.9 GB.
+        One thread per fold : most of the time is spent waiting for the pages of the files
+        """
+        params = self.list_of_parameters
+        if (len(params) < 2 or self.device.type != 'cuda' or self.fold_weights_on_device
+                or len(self.configuration_manager.patch_size) != 3
+                or all(v.is_pinned() for p in params for v in p.values())):
+            return super()._place_fold_weights()
+        with ThreadPoolExecutor(len(params)) as pool:
+            self.list_of_parameters = list(pool.map(_pin_once, params))
+
+    def _single_case(self, preprocess_fn, inputs, *args):
+        """(function of the nnU-Net preprocessing workers, its arguments) if there is one case only, else None"""
+        if nnUNetPredictorStreaming is not None and len(inputs) == 1:
+            return preprocess_fn, (inputs, *args[:-1])  # without num_processes
+
+    def _load_and_preprocess_single_case(self, load_fn, case):
+        """
+        what a preprocessing worker does, called by nnU-Net in a thread. The labels of the previous stage (cascade) stay
+        in one channel : _one_hot_labels gives the network one channel per label, on the device and for one tile at a time
+        """
+        t = time.perf_counter()
+        preprocess_fn, inputs = case
+        if preprocess_fn is preprocess_fromfiles_save_to_queue and inputs[1] is not None and inputs[1][0] is not None:
+            preprocessor = self.configuration_manager.preprocessor_class(verbose=self.verbose_preprocessing)
+            data, labels, properties = preprocessor.run_case(inputs[0][0], inputs[1][0], self.plans_manager,
+                                                             self.configuration_manager, self.dataset_json)
+            return np.concatenate((data, labels), dtype=np.float32), properties, time.perf_counter() - t
+        items = queue.Queue()
+        preprocess_fn(*inputs, self.plans_manager, self.dataset_json, self.configuration_manager, items,
+                      threading.Event(), threading.Event(), self.verbose_preprocessing)
+        item = items.get_nowait()
+        return item['data'].numpy(), item['data_properties'], time.perf_counter() - t
+
+    def predict_from_data_iterator(self, data_iterator, save_probabilities=False, num_processes_segmentation_export=1):
+        if nnUNetPredictorStreaming is None:
+            return super().predict_from_data_iterator(data_iterator, save_probabilities,
+                                                      num_processes_segmentation_export)
+        single_case = isinstance(data_iterator, tuple)
+        # default inference : npz files on the input grid, or MPS (streaming inference not tested there)
+        if save_probabilities or self.device.type == 'mps':
+            self._ensure_weights()
+            if single_case:
+                data, properties, _ = self._load_and_preprocess_single_case(None, data_iterator)
+                data_iterator = [dict(data=torch.from_numpy(data), data_properties=properties,
+                                      ofile=data_iterator[1][-1][0])]
+            return super().predict_from_data_iterator(data_iterator, save_probabilities,
+                                                      num_processes_segmentation_export)
+        export_kwargs = dict(plans_manager=self.plans_manager, file_ending=self.dataset_json['file_ending'])
+        if single_case:
+            output_file = data_iterator[1][-1][0]
+            print(f'\nPredicting {os.path.basename(output_file)}')
+            return [self.predict_single_case_streaming(data_iterator, output=output_file,
+                                                       export_fn=_export_segmentation_siam,
+                                                       export_kwargs=export_kwargs)]
+        return self.predict_from_data_iterator_streaming(data_iterator, export_fn=_export_segmentation_siam,
+                                                         export_kwargs=export_kwargs,
+                                                         num_processes_export=num_processes_segmentation_export)
 
     def _save_output_jsons(self, output_folder):
         maybe_mkdir_p(output_folder)
@@ -574,6 +894,8 @@ class nnUNetPredictorSIAM(nnUNetPredictor):
         auto_zoom_spacing = self.plans_manager.plans.get('siam_auto_zoom_spacing')
         properties = [{'spacing': _input_spacing(st['native_spacing'], spacing_zoom, auto_zoom_spacing),
                        'siam_stuff': st} for st in siam_stuffs]
+        # same memory layout with and without worker processes : the rounding of the normalization depends on it
+        arrays = [np.ascontiguousarray(a) for a in arrays]
         return self.predict_from_list_of_npy_arrays(
             arrays, None, properties, output_files_truncated,
             num_processes=num_processes_preprocessing,
@@ -820,11 +1142,13 @@ def _get_first_stage_paths(output_files, input_is_file, out_prefix, fname_noext)
 # ============================================================================
 def _predict_cascade_fullres(predictor, model_folder, folds, input_files, output_files_first_stage,
                              output_files, save_proba,
-                             num_processes_preprocessing, num_processes_segmentation_export):
+                             num_processes_preprocessing, num_processes_segmentation_export, fast=False):
     if _outputs_exist(model_folder, output_files, save_proba):
         return
     print(f"runing second cascade on {len(input_files)} first input {input_files[0]}, output {output_files[0]}")
+    predictor.fast = fast
     predictor.initialize_from_trained_model_folder(model_folder, folds)
+    predictor.fast = False
     predictor.predict_from_files_and_prev_seg(
         [[f] for f in input_files],
         [f + SEG_EXT for f in output_files_first_stage],
@@ -910,8 +1234,10 @@ def _prepare_region_case(ti, il, reg, dic_lab, crop_to_mask=True, min_voxels=100
 
 def _predict_subregions(predictor, region_model_folders, region_folds, input_files, tissue_seg_files,
                         dirout1, num_processes_preprocessing, num_processes_segmentation_export,out_prefix,
-                        crop_to_mask=True, min_voxels=1000, max_subjects_in_memory=20, save_proba=False):
+                        crop_to_mask=True, min_voxels=1000, max_subjects_in_memory=20, save_proba=False,
+                        fast=False):
     """
+    fast : tiles with little overlap, except for the Lesion model (its output depends too much on the tiles)
     save_proba : also save the probabilities of the region models (npz, converted by _convert_proba_to_nifti
                  into proba_<prediction name> in the region folder)
     tissue_seg_files : tissue segmentations (without extension) used to define the masks
@@ -962,6 +1288,7 @@ def _predict_subregions(predictor, region_model_folders, region_folds, input_fil
                 continue
             print(f"predicting subregion {region[ii]} on {len(cases[ii])} subjects")
             predictor.force_no_background = region[ii] != "Lesion"
+            predictor.fast = fast and region[ii] != "Lesion"
             try:
                 predictor.initialize_from_trained_model_folder(mfolder, efold)
                 predictor.predict_from_nnunet_arrays(
@@ -971,7 +1298,7 @@ def _predict_subregions(predictor, region_model_folders, region_folds, input_fil
                     num_processes_preprocessing, num_processes_segmentation_export,
                     save_probabilities=save_proba)
             finally:
-                predictor.force_no_background = False  # do not pollute the next predictions
+                predictor.force_no_background = predictor.fast = False  # do not pollute the next predictions
         del cases
 
     region_output_files = [_region_pred_name(d, f, out_prefix) for d in dirout_list for f in input_files]
@@ -997,6 +1324,7 @@ def nn_predict(
         zoom_highres_only=False,
         do_merge_regions=False,
         do_slicer_scene=False,
+        fast=False,
 ):
     """
     regions : list of region names (ex ['CSF', 'GM_allen', 'WM']), 'all' : all regions, [] : no region
@@ -1022,6 +1350,9 @@ def nn_predict(
     do_slicer_scene :
         if True (option --slicer_scene), 3D Slicer scenes are written at the end of the prediction (after
         regroup_regions), in the sub-folder slicer_scene of the output folder (see SIAMpred/slicer_scene.py)
+    fast :
+        if True (option --fast), tiles with as little overlap as possible instead of one half, for the second stage of the
+        cascade (on the head only, not the whole field of view) and the region models (not Lesion). Same folds
     save_highres :
         also save the predictions at the resolution of the final tissue model (prefix r05_, r075_ ...)
         for the final tissue model and the region models at the same resolution
@@ -1074,6 +1405,9 @@ def nn_predict(
     if zoom > 0 and not 0.7 <= zoom <= 1.3:
         print(f'WARNING zoom {zoom:g} outside [0.7 1.3], the scaling range used for the training of the models')
     predictor = get_nn_predictor(use_tta=False, device=device, verbose=verbose, zoom=zoom)
+    models = [(first_model, first_fold), (fullres_model, fullres_fold), *zip(region_models or [], region_folds or [])]
+    models = [m for m in models if m[0] is not None]
+    predictor.next_model = {folder: following for (folder, _), following in zip(models, models[1:])}
     if zoom_highres_only and zoom != 0:
         predictor.zoom_highres_only = True
         predictor.tissue_spacing = _get_model_spacing(tissue_model)
@@ -1129,7 +1463,7 @@ def nn_predict(
             # second stage (full res) -> output_files
             _predict_cascade_fullres(predictor, fullres_model, fullres_fold, input_files,
                                      output_files_first_stage, output_files, save_proba,
-                                     num_processes_preprocessing, num_processes_segmentation_export)
+                                     num_processes_preprocessing, num_processes_segmentation_export, fast=fast)
         else:
             # first stage (tissue) -> Pre_*
             # model 4 --lowres (no second cascade stage) : the 1mm tissue is the final tissue output (same
@@ -1147,7 +1481,7 @@ def nn_predict(
             tissue_seg_files = output_files_first_stage if model_type == 'subregion' else output_files
             res = _predict_subregions(predictor, region_models, region_folds, input_files, tissue_seg_files, dirout1,
                                       num_processes_preprocessing, num_processes_segmentation_export, out_prefix,
-                                      save_proba=save_proba)
+                                      save_proba=save_proba, fast=fast)
             region_output_files = res['region_output_files']
 
     # ---- post-processing
